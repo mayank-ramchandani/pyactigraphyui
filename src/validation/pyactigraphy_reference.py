@@ -39,9 +39,15 @@ def load_common_epochs(path: Path, recording_id: str):
         raise ValueError('Nonpositive analytical epoch')
     if not (series.index.to_series().diff().dropna() == freq).all():
         raise ValueError('Common-epoch file must have a regular timestamp grid; export full cleaned_epochs.csv')
-    return BaseRaw(name=recording_id,uuid=recording_id,format='Pandas',axial_mode=None,
-                   start_time=series.index[0],period=series.index[-1]-series.index[0],
-                   frequency=freq,data=series,light=None)
+    raw = BaseRaw(name=recording_id,uuid=recording_id,format='Pandas',axial_mode=None,
+                  start_time=series.index[0],period=series.index[-1]-series.index[0],
+                  frequency=freq,data=series,light=None)
+    # Match ActiLab GENEActiv's pyActigraphy delegate: fully masked periods
+    # stay missing after the native SUM-based resampling, not zero-filled.
+    raw.mask = series.notna().astype(int)
+    raw.mask_inactivity = True
+    raw.exclude_if_mask = True
+    return raw
 
 
 def load_native_file(path: Path):
@@ -80,7 +86,7 @@ def _summarize(value):
         return None,type(value).__name__
 
 
-def native_metrics(raw, metric_ids, *, freq='1min', threshold=4, binarize=False, period='7D'):
+def native_metrics(raw, metric_ids, *, freq='1min', threshold=4, binarize=False, isiv_only=False, period='7D'):
     """Call library methods directly, without using ActiLab's metric dispatcher."""
     out={}
     for metric in metric_ids:
@@ -88,10 +94,11 @@ def native_metrics(raw, metric_ids, *, freq='1min', threshold=4, binarize=False,
         if not callable(method):
             out[metric]={'status':'unavailable','reason':'Method absent on this raw type','value':None,'kind':'missing'}
             continue
-        params={'binarize':bool(binarize),'threshold':threshold}
+        params={'binarize':bool(binarize) and (not isiv_only or metric in ('IS','ISm','ISp','IV','IVm','IVp')),
+                'threshold':threshold}
         if metric=='average_daily_activity': params['freq']='5min'
         if metric in ('IS','IV'): params['freq']=freq
-        if metric in ('ISm','IVm'): params.pop('threshold',None) if not binarize else None
+        # Retain the threshold even for non-binarized analyses (native ignores it).
         if metric.endswith('p') and metric in ('ISp','IVp','L5p','M10p','RAp'):
             params['period']=period
             if metric in ('ISp','IVp'): params['freq']=freq
@@ -122,6 +129,7 @@ def main(argv=None):
     parser.add_argument('--freq',default='1min')
     parser.add_argument('--threshold',type=float,default=4)
     parser.add_argument('--binarize',action='store_true')
+    parser.add_argument('--binarize-isiv-only',action='store_true',help='Apply threshold to IS/IV only; preserve continuous RA/L5/M10')
     parser.add_argument('--period',default='7D')
     parser.add_argument('--out',type=Path,default=Path('pyactigraphy_reference_results'))
     args=parser.parse_args(argv)
@@ -129,7 +137,7 @@ def main(argv=None):
     recording_id=args.source_name or reference.name
     raw=load_common_epochs(reference,recording_id) if args.epochs else load_native_file(reference)
     results=native_metrics(raw,[m.strip() for m in args.metrics.split(',') if m.strip()],freq=args.freq,
-                           threshold=args.threshold,binarize=args.binarize,period=args.period)
+                           threshold=args.threshold,binarize=args.binarize,isiv_only=args.binarize_isiv_only,period=args.period)
     args.out.mkdir(parents=True,exist_ok=True)
     scalar={'source_file':recording_id}
     details=[]

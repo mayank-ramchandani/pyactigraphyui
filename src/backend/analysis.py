@@ -1264,7 +1264,10 @@ def compute_metric(raw, metric_id, params=None):
         return _safe_call(method, binarize=params.get("binarize", False), threshold=params.get("threshold", 4)) if callable(method) else None
 
     if metric_id in {"l5p", "m10p"}:
-        method = getattr(raw, metric_id.upper(), None)
+        # Native pyActigraphy uses L5p and M10p (lowercase trailing p).
+        # The previous .upper() lookup returned L5P/M10P and silently lost
+        # both metrics even when the methods existed.
+        method = getattr(raw, {"l5p": "L5p", "m10p": "M10p"}[metric_id], None)
         return _safe_call(method, period=params.get("period", "7D"), binarize=params.get("binarize", False),
                           threshold=params.get("threshold", 4), verbose=False) if callable(method) else None
 

@@ -96,6 +96,29 @@ def _sleep_windows(raw, path):
     raw._ui_sleep_windows=intervals
 
 
+def build_metric_requests(metric_ids, args):
+    """Build only metric-specific arguments; keep kRA/kAR periods symmetric."""
+    metric_requests = []
+    for m in metric_ids:
+        key = m.lower()
+        params = {
+            'binarize': args.binarize and
+                (not args.binarize_isiv_only or key in ('is','ism','isp','iv','ivm','ivp')),
+            'threshold': args.activity_threshold,
+        }
+        if key in ('is','iv','isp','ivp','kra','kar'):
+            params['freq'] = args.metric_freq
+        if key in ('isp','ivp','l5p','m10p','rap'):
+            params['period'] = args.period
+        if key == 'average_daily_activity':
+            params['freq'] = '5min'  # native pyActigraphy reference default
+        if key in ('pra','par','kra','kar'):
+            params['start'] = None
+            params['period'] = None
+        metric_requests.append({'id':m,'params':params})
+    return metric_requests
+
+
 def run_file(path, dest, args, config):
     dest.mkdir(parents=True,exist_ok=True)
     settings=normalize_activity_signal_settings({"epochSeconds":args.epoch,
@@ -133,8 +156,11 @@ def run_file(path, dest, args, config):
     metric_ids=list(dict.fromkeys(m.strip() for m in metric_ids if m.strip()))
     algo={'id':args.sleep_algorithm,'params':config.get('sleep_algorithm_params',{})}
     if metric_ids:
-        kwargs={'metric_requests':[{'id':m,'params':{'binarize':args.binarize,'threshold':args.activity_threshold,
-                      'period':args.period,'freq':args.metric_freq}} for m in metric_ids],
+        # Only pass metric-appropriate parameters. The previous implementation
+        # passed a 7D period to kRA/kAR/pRA/pAR, whereas the direct pyActigraphy
+        # reference passed None. This made the cross-pipeline values incomparable.
+        metric_requests = build_metric_requests(metric_ids, args)
+        kwargs={'metric_requests':metric_requests,
                 'family_requests':[],'analysis_scope':'metric','algorithm_request':algo,
                 'sleep_window_settings':config.get('sleep_window_settings', {'estimateWithoutDiary':False})}
         results=run_basic_pyactigraphy_analysis(clean,**kwargs)
@@ -177,6 +203,7 @@ def main(argv=None):
     p.add_argument('--threshold-mg',type=float)
     p.add_argument('--activity-threshold',type=float,default=4)
     p.add_argument('--binarize',action='store_true',help='Binarize rhythm metric inputs (often unsuitable for mg)')
+    p.add_argument('--binarize-isiv-only',action='store_true',help='When --binarize, apply it only to IS/IV family; keep L5/M10/RA continuous')
     p.add_argument('--period',default='7D',help='PyActigraphy per-period metrics duration')
     p.add_argument('--metric-freq',default='1min',help='Resampling interval for IS/IV')
     p.add_argument('--metrics',help='Comma-separated pyActigraphy metric IDs for rhythm stage')

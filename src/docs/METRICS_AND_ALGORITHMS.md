@@ -88,3 +88,7 @@ Keep the following with each result:
 - metric-specific parameters;
 - valid-window and sleep-window coverage settings;
 - warnings and unavailable-result reasons.
+
+## Native pyActigraphy metric parity for GENEActiv recordings (November 2026)
+
+The GENEActiv `.bin` reader now executes IS, IV, ISm, IVm, L5, M10, RA, kRA, kAR, and supported period variants via a native `pyActigraphy.io.BaseRaw` adapter using ActiLab's QC-cleaned activity epochs. This removes the prior simplified implementations of ISm/IVm and state-transition kRA/kAR. See [implementation notes and testing](./PYACTIGRAPHY_METRIC_PARITY_FIX.md). Results remain sensitive to acceleration units, valid-data masks, threshold choice, epoch boundaries and sleep-scoring method. GGIR and pyActigraphy use distinct raw processing and some different metric definitions.
