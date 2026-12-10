@@ -27,6 +27,9 @@ With native GT3X or GENEActiv BIN data, users can opt into a configurable raw-si
 
 Start with the [ActiLab user documentation](docs/README.md).
 
+**NEW — local terminal toolkit:** Download the ZIP from the ActiLab in-app **Documentation → Terminal / CLI & comparisons** tab, or use the source in `validation/`. The [stage-by-stage Linux setup and GGIR/pyActigraphy comparison guide](docs/CLI_AND_VALIDATION.md) documents QC, non-wear, metric selection, sleep and light, export provenance, Cohen kappa, Lin CCC, ICC and Bland–Altman. The [uploaded high-priority metric audit](docs/METRIC_CATALOG_IMPLEMENTATION_STATUS.csv) distinguishes working pathways from pending GGIR/ActCR cosinor and SPT-specific non-wear measures. The raw triaxial detector is **GGIR-inspired**, not a claimed port or a replacement for GGIR quality assessment.
+
+
 - [User guide](docs/USER_GUIDE.md)
 - [Initial QC and data-quality settings](docs/PREPROCESSING_VALIDITY_RULES.md)
 - [Supported file formats](docs/FILE_FORMATS.md)
@@ -66,3 +69,15 @@ With custom processing disabled, raw-derived activity metrics use explicit metri
 ### Download preprocessed activity data
 
 After generating analysis results, Step 9 and Step 10 offer an epoch-level activity export for each completed file or joined participant. The ZIP includes a processed activity CSV (pre-QC and usable-for-analysis columns, missingness and masking flags), JSON methods/settings/provenance, and README. Its background job regenerates the activity signal from the current uploaded source files using the settings captured at analysis time. Export files are temporary, not persisted in user run history. See `docs/USER_GUIDE.md`.
+
+## October 2026: plug-and-play research outputs
+
+This source revision adds configurable 5/10/15/30/60-second epoch reduction for supported raw accelerometry; raw-X/Y/Z CSV mapping with required acceleration units; daily QC/activity and recording-level aggregated CSV exports; and complete effective-configuration metadata. See [user documentation](docs/PLUG_AND_PLAY_RELEASE.md), [GGIR comparison protocol](docs/GGIR_COMPARISON_PROTOCOL.md) and [metric catalogue](docs/METRIC_CATALOG_CANDIDATES.csv). GGIR HDCZA/SIB is **not** implemented as an equivalent sleep-scoring pipeline and has not been benchmarked. Current count-based sleep scoring should not be assumed validated for raw ENMO without additional calibration/validation.
+
+## Added November 2026: early QC export and reproducible benchmarking
+
+- **Step 2 → Initial QC → Export initial QC CSV:** download per-recording or combined pre-analysis QC. This requires no full analysis; files still queued or failed are not included.
+- **Exact plug-and-play method sources:** [`docs/AUTOMATIC_PIPELINES_BY_FORMAT.md`](docs/AUTOMATIC_PIPELINES_BY_FORMAT.md) lists the reader, package, transform, source mapping and limitations for every supported format.
+- **GGIR speed/quality benchmarking:** `validation/benchmark_ggir.py` (ActiLab HTTP, JSON/CSV and timers) plus `validation/run_ggir_benchmark.R` (GGIR Part 1/2 timings). See [`docs/GGIR_COMPARISON_PROTOCOL.md`](docs/GGIR_COMPARISON_PROTOCOL.md) for prerequisites and reproducible commands.
+
+The ZIP supplied for this revision includes the `src/` tree only. Merge this with your existing root-level Vite/package setup and backend deployment configuration.

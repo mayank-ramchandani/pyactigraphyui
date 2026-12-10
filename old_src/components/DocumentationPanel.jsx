@@ -8,6 +8,9 @@ import { ACTIVITY_MAPPING_OPTIONS } from "./ActivityMappingPanel";
 import TermsOfUseContent from "./TermsOfUseContent";
 import BrandLogo from "./BrandLogo";
 
+// Bundled static toolkit: downloadable without a backend request or GitHub access.
+const cliToolkitUrl = new URL("../assets/actilab-cli-toolkit.zip", import.meta.url).href;
+
 const DEFAULT_REPOSITORY_URL = "https://github.com/mayank-ramchandani/pyactigraphyui";
 const DEFAULT_DOCS_URL = "https://github.com/mayank-ramchandani/pyactigraphyui/tree/main/src/docs";
 
@@ -25,6 +28,8 @@ const FILE_ROWS = [
 
 const NARRATIVE_SEARCH_TEXT = {
   overview: "start here user guide upload de-identified data recommended settings preview analysis results export research educational privacy feedback",
+  plugplay: "plug and play raw xyz csv timestamp acceleration unit enmo epoch length 5 10 15 30 60 GGIR HDCZA SIB not implemented daily aggregated metadata reproducibility comparison benchmark",
+  cli: "download Linux python terminal toolkit python3.10 virtual environment batch files QC nonwear GGIR pairwise pyActigraphy native reference kappa concordance ICC Bland Altman three way comparison catalog",
   workflow: appConfig.workflow.map((step) => `${step.id} ${step.title} ${step.description}`).join(" "),
   preprocessing: "pre-processing recommended settings 16 analyzable hours calendar day recording aligned 24 hour consecutive valid windows sleep coverage 80 percent gaps non-wear masks missing data",
   files: `${FILE_ROWS.flat().join(" ")} encoding utf-8 windows-1252 localized actiware french german generic csv manual mapping nhanes paxhr`,
@@ -41,6 +46,8 @@ const NARRATIVE_SEARCH_TEXT = {
 
 const SECTIONS = [
   { id: "overview", label: "Start here" },
+  { id: "plugplay", label: "Plug-and-play & outputs" },
+  { id: "cli", label: "Terminal / CLI & comparisons" },
   { id: "workflow", label: "10-step workflow" },
   { id: "preprocessing", label: "Preprocessing/Initial QC" },
   { id: "files", label: "File formats" },
@@ -200,13 +207,55 @@ export default function DocumentationPanel({ onClose }) {
         </Card>
       </div>
     ),
+    plugplay: (
+      <div style={{ display: "grid", gap: 14 }}>
+        <Card title="What plug-and-play currently means">
+          ActiLab identifies file structure, chooses the appropriate reader, selects source activity or processed acceleration, applies its documented gap/non-wear/valid-day processing and runs the chosen pyActigraphy analyses. An automatic file reader does not by itself validate a sleep algorithm for every device. Counts and ENMO (mg) are fundamentally different scales. For a GGIR-style raw acceleration measure, choose ENMO explicitly in Step 3 rather than assuming the auto processed-acceleration metric is identical.
+        </Card>
+        <Card title="Choosing a raw activity epoch">
+          Step 3 provides 5, 10, 15, 30 or 60 seconds; 30 seconds is the legacy ActiLab default, while GGIR commonly uses a five-second base epoch. This setting applies when loading eligible raw acceleration, not when the file already contains count or acceleration epochs. Choosing the length before plotting/Initial QC avoids inconsistencies. Changes to the epoch alter metric scale and some scorer compatibility.
+        </Card>
+        <Card title="XYZ CSV, activity CSV and units">
+          For CSV containing only timestamp and existing activity, map those two fields. For XYZ acceleration, use X, Y and Z and specify g, mg or m/s². ActiLab can infer units only when column names explicitly contain matching unit suffixes (for example x_g/y_g/z_g). Raw XYZ is reduced to the chosen ENMO/MAD/PIM/ZCM/TAT with a documented epoch; it does not perform GGIR-equivalent auto-calibration or Z-axis angle-based sleep detection. Optional light, temperature and non-wear columns are accepted when provided. Confirm the result plots, wear, timestamps and units before use.
+        </Card>
+        <Card title="Sleep selection: not all signals are validated">
+          The current implemented scorer uses the pyActigraphy algorithms exposed in Step 6, including classic count-scoring methods and Crespo/Roenneberg rest-window detection. GGIR's <strong>HDCZA guider plus sustained inactivity bouts (SIB)</strong> is NOT implemented as an interchangeable auto sleep option. Cole–Kripke, Sadeh or Oakley applied to raw-derived mg acceleration require input-scale and population validation. Use a suitable diary or independent reference method where appropriate. No unsupported sleep outputs are silently invented.
+        </Card>
+        <Card title="Daily CSV, aggregated CSV, complete metadata">
+          Export offers two independent CSV selections. <strong>Daily</strong> contains one QC quality-window row per day (or recording-aligned 24h window), valid wear/coverage and valid-epoch activity summary. <strong>Aggregated</strong> contains one row per recording or joined participant, including scalar multi-day metrics from ActiLab itself. These are GGIR-inspired output <em>levels</em>, not matching GGIR Parts 4/5 column-for-column. <strong>Metadata</strong> is downloadable in every successful run, including default and overridden options, source mapping, effective quality settings, epoch, algorithm/metric parameters, provenance, QC and software versions.
+        </Card>
+        <Card title="What is validated and what remains outstanding?">
+          Download the separate terminal toolkit from <strong>Terminal / CLI & comparisons</strong>. The updated <Code>validation/compare_outputs.py</Code> reports matched categorical and continuous agreement; <Code>validation/compare_three.py</Code> adds all three pairings. See <Code>docs/CLI_AND_VALIDATION.md</Code> for the high-priority workbook audit. GGIR parity needs paired raw recordings with aligned calibration, non-wear, epochs, sleep methods and statistical tolerances. The candidate catalogue of pyActigraphy/GGIR metrics is in <Code>docs/METRIC_CATALOG_CANDIDATES.csv</Code> and is not a list of implemented measures. Review the source documentation before an official research release.
+        </Card>
+        <Card title="Scientific references">
+          <a href="https://wadpac.github.io/GGIR/articles/chapter4_AccMetrics.html" target="_blank" rel="noreferrer">GGIR raw acceleration and metrics</a>; <a href="https://wadpac.github.io/GGIR/articles/GGIRParameters.html" target="_blank" rel="noreferrer">GGIR parameters and HDCZA</a>; <a href="https://ghammad.github.io/pyActigraphy/MetricsMixin.html" target="_blank" rel="noreferrer">pyActigraphy metrics</a>; <a href="https://doi.org/10.1371/journal.pone.0261718" target="_blank" rel="noreferrer">Maczák et al. (2021)</a>. Each source informs a distinct step; no one source validates all file types automatically.
+        </Card>
+      </div>
+    ),
+    cli: (
+      <div style={{ display: "grid", gap: 14 }}>
+        <Card title="Download the local Python toolkit">
+          <p>Use ActiLab locally on Linux, macOS or WSL without uploading actigraphy files to a server. The toolkit contains the backend processing code, batch CLI, independent direct pyActigraphy method calls, GGIR R benchmark script, pairwise / three-way agreement tests, and full instructions.</p>
+          <a href={cliToolkitUrl} download="actilab-cli-toolkit.zip" style={{ display: "inline-block", padding: "10px 14px", borderRadius: 10, background: "#0f766e", color: "white", fontWeight: 700, textDecoration: "none" }}>Download ActiLab terminal toolkit (.zip)</a>
+          <p>Unzip, open the included <Code>src/docs/CLI_AND_VALIDATION.md</Code>, create a Python 3.10 environment and install <Code>src/backend/requirements.txt</Code>. The GGIR comparison additionally requires R and the GGIR package.</p>
+        </Card>
+        <Card title="Stage-by-stage terminal processing">
+          <p>From inside the extracted <Code>src</Code> folder, run <Code>python -m validation.actilab_cli /path/to/recording.bin --stage qc --out results</Code> for non-wear and missingness, or change the stage to <Code>rhythm</Code>, <Code>sleep</Code>, <Code>light</Code>, or <Code>all</Code>. Use <Code>--activity enmo --epoch 30 --min-valid-hours 16</Code> and select any optional sleep or threshold settings.</p>
+          <p>Outputs include initial and final QC, detected non-wear, cleaned epoch data, metric availability, daily/aggregated CSV, and machine-readable configuration. The native triaxial non-wear screen is GGIR-inspired, not an exact replication. Crespo and Roenneberg remain rest/sleep classifiers.</p>
+        </Card>
+        <Card title="Compare ActiLab, GGIR and pyActigraphy">
+          <p><Code>validation/compare_outputs.py</Code> computes Cohen's kappa, categorical agreement, ICC, Lin's concordance, Bland–Altman limits, MAE, RMSE, and correlations for explicitly matched columns. <Code>validation/compare_three.py</Code> reports all three pairwise comparisons and triply matched rows. <Code>validation/pyactigraphy_reference.py</Code> separately calls native library methods on a common epoch input or supported pyActigraphy native recording. Read the guide for example commands and the metric mapping JSON.</p>
+          <p>The uploaded High-priority metric catalog is audited in <Code>docs/METRIC_CATALOG_IMPLEMENTATION_STATUS.csv</Code>. GGIR standard/extended-cosinor parity and SPT-specific non-wear percentages remain pending; the toolkit does not invent these outputs.</p>
+        </Card>
+      </div>
+    ),
     files: (
       <div style={{ display: "grid", gap: 14 }}>
         <Card title="Supported file patterns">
           <Table headers={["Format", "Typical content", "Recommended activity basis", "What to know"]} rows={FILE_ROWS} />
         </Card>
         <Card title="CSV and text files">
-          The application first tries to identify timestamp, activity, light, temperature, and non-wear columns automatically. Turn on manual CSV mapping only when the detected columns are incorrect. Confirm the preview before continuing.
+          The application first tries to identify timestamp, existing activity/counts, raw X/Y/Z axes, light, temperature, and non-wear columns automatically. Turn on manual CSV mapping only when the detected columns are incorrect. Confirm the preview before continuing.
         </Card>
         <Card title="Localized Actiware/RPX files">
           English, French, and German Actiware exports are supported. The importer can read common UTF-8 and Windows-1252 encodings and can retain white, red, green, and blue light channels when they are present.
@@ -299,7 +348,7 @@ export default function DocumentationPanel({ onClose }) {
           A warning means processing continued but something needs review, such as an excluded low-coverage day, an unavailable metric, or missing light data. A failed status means that the affected stage could not produce a usable result. Other successful outputs may still be valid.
         </Card>
         <Card title="Export outputs">
-          Step 10 downloads the selected tables and supporting information, including result summaries, CSV-ready tables, analysis settings, quality-control information, and diagnostics. Keep the exported configuration with the result tables so the analysis can be reproduced later.
+          Step 10 offers independent daily QC/activity CSV and aggregated recording-level CSV choices, a comprehensive metadata JSON with all effective defaults, plus full results JSON and the processed-activity ZIP. These output levels are GGIR-inspired but are not identical to GGIR Parts 4 and 5. The daily file does not fabricate nightly sleep metrics. Supporting information includes analysis settings, quality-control details and diagnostics. Keep the exported configuration with the result tables so the analysis can be reproduced later.
         </Card>
       </div>
     ),

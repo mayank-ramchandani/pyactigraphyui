@@ -14,11 +14,13 @@ test('no upload does not enable raw processing', () => {
 test('native GT3X and BIN files enable preprocessing, case-insensitively', () => {
   assert.equal(getRawSignalFileEligibility([file('rec.GT3X')]).eligible, true);
   assert.equal(getRawSignalFileEligibility([file('rec.BIN')]).eligible, true);
+  assert.equal(getRawSignalFileEligibility([file('rec.CWA')]).eligible, true);
+  assert.equal(getRawSignalFileEligibility([file('rec.cwa.gz')]).eligible, true);
   assert.equal(getRawSignalFileEligibility([file('r1.gt3x'), file('r2.bin')]).eligible, true);
 });
 
 test('preprocessed and aggregated file extensions do not enable preprocessing', () => {
-  for (const ext of ['csv', 'csv.gz', 'cwa', 'agd', 'awd', 'txt', 'xlsx', 'bin.gz']) {
+  for (const ext of ['csv', 'csv.gz', 'agd', 'awd', 'txt', 'xlsx']) {
     const result = getRawSignalFileEligibility([file(`rec.${ext}`)]);
     assert.equal(result.eligible, false, ext);
     assert.deepEqual(result.unsupportedNames, [`rec.${ext}`]);

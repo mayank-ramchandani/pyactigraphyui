@@ -7,7 +7,7 @@ Support depends on both the file extension and the signals or columns actually c
 | Format | Typical content | Recommended activity basis | User notes |
 |---|---|---|---|
 | GENEActiv `.bin` | Raw X/Y/Z acceleration, light, and temperature | Recommended source / processed acc | ENMO, MAD, PIM, ZCM, and TAT are available. Embedded light is used when present. |
-| Axivity `.cwa` | Raw X/Y/Z acceleration | Processed acc | Other measures require corresponding columns in a converted time-series file. |
+| Axivity `.cwa` | Raw X/Y/Z acceleration | Processed acc | ActiPy native XYZ; ENMO, MAD, PIM, ZCM and TAT; optional raw preprocessing. |
 | ActiGraph `.gt3x` | Raw X/Y/Z acceleration, with optional lux | Recommended source / processed acc | A file without light can still be analysed for activity. |
 | ActiGraph `.agd` | Device activity counts | Source/device activity | Use when the analysis should remain on the ActiGraph count scale. |
 | Actiwatch `.awd` and other native pyActigraphy formats | Device activity | Source/device activity | Available options depend on the information supported by the reader. |

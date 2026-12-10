@@ -34,6 +34,7 @@ import {
 import { buildAnalysisPayload } from "../services/analysisConfigUtils";
 import { supabase, supabaseConfigured } from "../services/supabaseClient";
 import { buildFileEntries, fileSelectionKey, resolveFileSelection } from "../services/fileIdentityUtils";
+import { recordingSignature, makeSession, restoreSession } from "../services/sessionState";
 import { downloadBlob, makeSafeFilename } from "../services/exportUtils";
 import { getRawSignalFileEligibility } from "../services/rawSignalEligibility";
 
@@ -219,7 +220,7 @@ export default function Dashboard() {
   const [algorithmParams, setAlgorithmParams] = useState({});
   const [sleepWindowSettings, setSleepWindowSettings] = useState({
     estimateWithoutDiary: true,
-    method: "crespo_aot",
+    method: "roenneberg_aot",
     minRestWindowHours: 3,
     maxRestWindowHours: 14,
     crespoParams: {
@@ -290,6 +291,8 @@ export default function Dashboard() {
   const [previewActivityMapping, setPreviewActivityMapping] = useState("auto");
   const [activityMapping, setActivityMapping] = useState("auto");
   const [activitySignalSettings, setActivitySignalSettings] = useState({
+    nonwearMethod: "van_hees",
+    countInputConfirmed: false,
     thresholdMethod: "adaptive",
     thresholdMg: 4,
     epochSeconds: 30,
@@ -768,7 +771,7 @@ export default function Dashboard() {
     }
   };
 
-  const resetPreviewAndResults = () => {
+  const resetPreviewAndResults = (preserveWindows = false) => {
     activityPreviewRequestVersionRef.current += 1;
     setPreviewLoading(false);
     setPreviewLoaded(false);
@@ -786,7 +789,7 @@ export default function Dashboard() {
     setLightAnalysisError("");
     setLightResults({});
     setSupportFileSummary(null);
-    setAnalysisWindowSettings({
+    if (!preserveWindows) setAnalysisWindowSettings({
       mode: "full",
       intervalPreset: "manual",
       specificDays: [],
@@ -880,7 +883,36 @@ export default function Dashboard() {
     resetPreviewAndResults();
   };
 
+  const sessionSetters = {analysisMode:setAnalysisMode, participantFileMode:setParticipantFileMode, analysisScope:setAnalysisScope, selectedFamilies:setSelectedFamilies, selectedMetrics:setSelectedMetrics, selectedAlgorithm:setSelectedAlgorithm, sharedValues:setSharedValues, metricOverrides:setMetricOverrides, algorithmParams:setAlgorithmParams, sleepWindowSettings:setSleepWindowSettings, supportFileSettings:setSupportFileSettings, analysisWindowSettings:setAnalysisWindowSettings, selectedLightMetrics:setSelectedLightMetrics, lightMetricSettings:setLightMetricSettings, activityChannel:setActivityChannel, previewActivityMapping:setPreviewActivityMapping, activityMapping:setActivityMapping, activitySignalSettings:setActivitySignalSettings, activityTransform:setActivityTransform, lightTransform:setLightTransform, csvMapping:setCsvMapping, csvSeparator:setCsvSeparator, showManualMapping:setShowManualMapping, selectedAnalysisFileNames:setSelectedAnalysisFileNames};
+  const sessionSettings = {analysisMode,participantFileMode,analysisScope,selectedFamilies,selectedMetrics,selectedAlgorithm,sharedValues,metricOverrides,algorithmParams,sleepWindowSettings,supportFileSettings,analysisWindowSettings,selectedLightMetrics,lightMetricSettings,activityChannel,previewActivityMapping,activityMapping,activitySignalSettings,activityTransform,lightTransform,csvMapping,csvSeparator,showManualMapping,selectedAnalysisFileNames};
+  const sessionsRef = useRef(new Map());
+  const [sessionMessage,setSessionMessage] = useState("");
+  const applySession = (settings, support, recordings) => {
+    for(const [key, setter] of Object.entries(sessionSetters)) if(Object.prototype.hasOwnProperty.call(settings,key)) setter(settings[key]);
+    setUploadedFiles({...support,actigraphy:recordings});
+    setSelectedPreviewFile(settings.participantFileMode === "join" && recordings.length>1 ? JOINED_PARTICIPANT_KEY : fileSelectionKey(recordings[0],0));
+    setMaxUnlockedStep("9");
+  };
+  const saveSessionFile = async () => {
+    if (!actigraphyFiles.length) return;
+    if (!window.confirm("The downloaded session contains support files and timestamps, which may be personal data. Store it securely. Continue?")) return;
+    try {const session=await makeSession(uploadedFiles,sessionSettings);downloadBlob(JSON.stringify(session),"ActiLab_session.json","application/json");setSessionMessage("Session downloaded. Keep it securely with the original recordings.");} catch(error) {setSessionMessage(error.message);}
+  };
+  const importSessionFile = async file => {
+    if(!file) return;
+    try {const restored=await restoreSession(JSON.parse(await file.text()),actigraphyFiles);resetPreviewAndResults(true);setInitialQcByFile({});initialQcRequestedRef.current=new Set();applySession(restored.settings,restored.files,actigraphyFiles);setSessionMessage("Session restored. Regenerate QC and results as needed.");} catch(error) {setSessionMessage(error.message);}
+  };
+
   const handleActigraphyFilesChange = (files) => {
+    const previousKey=recordingSignature(actigraphyFiles), nextKey=recordingSignature(files);
+    if (actigraphyFiles.length) sessionsRef.current.set(previousKey,{settings:sessionSettings,files:uploadedFiles});
+    const cached=sessionsRef.current.get(nextKey);
+    if(files.length && cached) {
+      resetPreviewAndResults(true);setInitialQcByFile({});setInitialQcErrorByFile({});setInitialQcLoadingByFile({});initialQcRequestedRef.current=new Set();
+      applySession(cached.settings,cached.files,files);return;
+    }
+    // Different recording: keep general analysis preferences, never reuse another participant's support files or intervals.
+    setSupportFileSettings(prev=>({...prev,startStop:{...prev.startStop,manualIntervals:[]},masking:{...prev.masking,manualIntervals:[]},sleepDiary:{...prev.sleepDiary,manualIntervals:[]}}));
     // Never carry previously enabled raw preprocessing into an unsupported
     // upload, including when the user replaces a raw recording with CSV/counts.
     if (!getRawSignalFileEligibility(files).eligible) {
@@ -888,7 +920,7 @@ export default function Dashboard() {
         ? { ...previous, rawSignal: { ...previous.rawSignal, enabled: false } }
         : previous);
     }
-    setUploadedFiles((prev) => ({ ...prev, actigraphy: files }));
+    setUploadedFiles({actigraphy:files,masking:[],sleepDiary:[],startStop:[],light:[],temperature:[]});
     setSelectedPreviewFile(participantFileMode === "join" && (files?.length || 0) > 1 ? JOINED_PARTICIPANT_KEY : (files?.[0] ? fileSelectionKey(files[0], 0) : ""));
     setSelectedLightPreviewFile("");
     setSelectedAnalysisFileNames((files || []).map((file) => file.name));
@@ -898,6 +930,7 @@ export default function Dashboard() {
     initialQcRequestedRef.current = new Set();
     resetPreviewAndResults();
 
+    if (files?.length && files.length === actigraphyFiles.length && files.every((f, i) => f.name === actigraphyFiles[i].name && f.size === actigraphyFiles[i].size && f.lastModified === actigraphyFiles[i].lastModified)) return;
     setShowManualMapping(false);
     setCsvMapping({
       timestamp_col: "",
@@ -941,6 +974,7 @@ export default function Dashboard() {
       (uploadedFiles.masking || []).forEach((file) => formData.append("maskingFiles", file));
       (uploadedFiles.sleepDiary || []).forEach((file) => formData.append("sleepDiaryFiles", file));
       (uploadedFiles.startStop || []).forEach((file) => formData.append("startStopFiles", file));
+      formData.append("supportFileSettings", JSON.stringify(supportFileSettings));
       const previewJobId = createRequestId();
       const data = await runBackgroundFormJob({
         path: "api/jobs/preview/basic",
@@ -977,6 +1011,20 @@ export default function Dashboard() {
       if (requestVersion === activityPreviewRequestVersionRef.current) setPreviewLoading(false);
     }
   };
+
+  const supportRefreshRef = useRef(null);
+  useEffect(() => {
+    const current = {settings:supportFileSettings,masking:uploadedFiles.masking,diary:uploadedFiles.sleepDiary,startStop:uploadedFiles.startStop};
+    const old=supportRefreshRef.current;supportRefreshRef.current=current;
+    if(!old || (old.settings===current.settings && old.masking===current.masking && old.diary===current.diary && old.startStop===current.startStop)) return;
+    activityPreviewRequestVersionRef.current += 1;
+    setResultsGenerated(false);setMultiFileResults([]);setSummaryResults({});setActivityPreviewByFile({});
+    if (previewData && ["4","5","6"].includes(currentStep)) {
+      const timer=window.setTimeout(()=>{void loadActivityPreviewForFile().catch(()=>{});},350);
+      return ()=>window.clearTimeout(timer);
+    }
+    setPreviewLoaded(false);setPreviewData(null);
+  },[supportFileSettings,uploadedFiles.masking,uploadedFiles.sleepDiary,uploadedFiles.startStop]);
 
   const onActivityPreview = async () => {
     try {
@@ -1401,6 +1449,7 @@ export default function Dashboard() {
             diagnostics: data.diagnostics || null,
             participantJoin: data.participant_join || null,
             processingProvenance: data.processing_provenance || null,
+            annotatedPreview: data.annotated_preview || null,
             releaseTables: data.release_tables || null,
             effectiveMethods: data.effective_methods || null,
             lightResults: generatedLightResults,
@@ -1717,6 +1766,9 @@ export default function Dashboard() {
       <PreprocessingPanel
         title={appConfig.panels.preprocessing.title}
         settings={supportFileSettings.masking}
+        nonwearMethod={activitySignalSettings.nonwearMethod || "van_hees"}
+        countInputConfirmed={Boolean(activitySignalSettings.countInputConfirmed)}
+        onNonwearChange={(patch) => {setActivitySignalSettings(prev=>({...prev,...patch}));setInitialQcByFile({});initialQcRequestedRef.current=new Set();resetPreviewAndResults(true);}}
         rawSignalSettings={activitySignalSettings.rawSignal}
         activityMapping={activityMapping}
         onRawSignalSettingsChange={(rawSignal) => {
@@ -2040,6 +2092,9 @@ export default function Dashboard() {
               >
                 Terms of Use
               </button>
+              <button type="button" disabled={!actigraphyFiles.length} onClick={saveSessionFile}>Save analysis session</button>
+              <label style={{cursor:"pointer",border:"1px solid #cbd5e1",padding:"10px",borderRadius:12}}>Restore analysis session<input type="file" accept=".json" hidden onChange={e=>{void importSessionFile(e.target.files?.[0]);e.target.value="";}} /></label>
+              {sessionMessage && <div role="status" style={{width:"100%",textAlign:"center",fontSize:13}}>{sessionMessage}</div>}
               <button
                 type="button"
                 onClick={() => setDocumentationOpen((value) => !value)}

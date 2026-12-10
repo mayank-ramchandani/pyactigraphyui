@@ -38,13 +38,16 @@ class TriaxialNonwear:
     """
 
     def __init__(self, sd_g=DEFAULT_SD_G, range_g=DEFAULT_RANGE_G, min_coverage=0.9,
-                 approach="central", min_axes=2):
+                 approach="central", min_axes=2, window_blocks=4, axis_rule="and", stride_blocks=1):
         if approach not in {"central", "full"}:
             raise ValueError("Non-wear approach must be central (GGIR 2013-like) or full (2023-like)")
         self.sd_g, self.range_g = float(sd_g), float(range_g)
         self.min_coverage = float(min_coverage)
         self.approach = approach
         self.min_axes = int(min_axes)
+        self.window_blocks = int(window_blocks)
+        self.axis_rule = axis_rule
+        self.stride_blocks = int(stride_blocks)
         self.blocks: dict[int, _Moments] = {}
         self.sample_rates: list[float] = []
         self.n_samples = 0
@@ -57,8 +60,10 @@ class TriaxialNonwear:
         finite = np.all(np.isfinite(xyz), axis=1)
         secs = start_seconds + np.arange(len(xyz), dtype=np.float64) / rate
         buckets = np.floor(secs / STEP_SECONDS).astype(np.int64)
-        for key in np.unique(buckets[finite]):
-            part = xyz[(buckets == key) & finite]
+        cuts = np.r_[0, np.flatnonzero(np.diff(buckets))+1, len(buckets)]
+        for a, b in zip(cuts[:-1], cuts[1:]):
+            key = buckets[a]
+            part = xyz[a:b][finite[a:b]]
             if not len(part):
                 continue
             old = self.blocks.get(int(key))
@@ -84,11 +89,12 @@ class TriaxialNonwear:
         rate = float(np.median(self.sample_rates)) if self.sample_rates else None
         if rate:
             for key in sorted(self.blocks):
-                pieces = [self.blocks.get(key + j) for j in range(4)]
+                if key % self.stride_blocks: continue
+                pieces = [self.blocks.get(key + j) for j in range(self.window_blocks)]
                 if any(p is None for p in pieces):
                     continue
                 n = sum(p.n for p in pieces)
-                if n < self.min_coverage * WINDOW_SECONDS * rate:
+                if n < self.min_coverage * self.window_blocks * STEP_SECONDS * rate:
                     continue
                 total = sum((p.total for p in pieces), np.zeros(3))
                 squared = sum((p.squared for p in pieces), np.zeros(3))
@@ -96,9 +102,11 @@ class TriaxialNonwear:
                 hi = np.maximum.reduce([p.maximum for p in pieces])
                 sd = np.sqrt(np.maximum(squared / n - (total / n) ** 2, 0))
                 windows_checked += 1
-                if np.count_nonzero((sd < self.sd_g) & ((hi - lo) < self.range_g)) >= self.min_axes:
+                low_sd=sd < self.sd_g; low_range=(hi-lo)<self.range_g
+                qualifies=(np.count_nonzero(low_sd)>=self.min_axes or np.count_nonzero(low_range)>=self.min_axes) if self.axis_rule=="or" else np.count_nonzero(low_sd & low_range)>=self.min_axes
+                if qualifies:
                     # Central 15m block or entire 60m; require measured coverage.
-                    for candidate in ([key + 1] if self.approach == "central" else [key, key+1, key+2, key+3]):
+                    for candidate in ([key + 1] if self.approach == "central" else list(range(key,key+self.window_blocks))):
                         flags.add(candidate)
         intervals = [
             {"start": pd.Timestamp(int(key * STEP_SECONDS), unit="s").isoformat(),
@@ -114,6 +122,21 @@ class TriaxialNonwear:
                                "surrounded-wear rule, epoch imputation or full 2013/2023 refinements."}
 
 
+
+class VanHeesNonwear(TriaxialNonwear):
+    """Original 30-minute SD/range rule (3 mg or 50 mg on >=2 axes).
+
+    Nonoverlapping clock-aligned windows, 90% coverage guard. This is an
+    operational variant, not a replication of GGIR's modern postprocessing.
+    """
+    def __init__(self):
+        super().__init__(sd_g=.003, range_g=.050, approach='full',window_blocks=2,axis_rule='or',stride_blocks=2)
+    def finish(self):
+        result=super().finish()
+        result.update(method='van_hees_30m_sd_or_range',window_minutes=30,step_minutes=30,
+            limitations='Van Hees 30-minute operational variant: SD <3 mg OR range <50 mg on at least two axes; 90% observed coverage. Not a GGIR-identical implementation.')
+        return result
+
 def wear_mask_from_intervals(index: pd.DatetimeIndex, intervals: list[dict]) -> pd.Series:
     """Convert half-open non-wear intervals to an epoch mask without filling gaps."""
     valid = np.ones(len(index), dtype=bool)
@@ -126,3 +149,52 @@ def wear_mask_from_intervals(index: pd.DatetimeIndex, intervals: list[dict]) -> 
             start, stop = start.tz_localize(None), stop.tz_localize(None)
         valid &= ~((index >= start) & (index < stop))
     return pd.Series(valid, index=index, dtype=bool)
+
+
+def count_nonwear_intervals(series: pd.Series, method: str, epoch_seconds: float) -> dict:
+    """Count-based nonwear on complete, additive minute counts; gaps break bouts.
+
+    Choi: 90 minutes, <=2-minute interruptions flanked by 30 zero minutes
+    on both sides. Troiano: 60 minutes with up to two consecutive low-count
+    minutes (<=100), only between zero runs. Operational implementation, not
+    a claim of equivalence to a particular manufacturer's software.
+    """
+    if method not in {'choi','troiano'} or epoch_seconds <= 0 or 60 % epoch_seconds:
+        raise ValueError('Count non-wear requires Choi/Troiano and epochs that divide 60 seconds.')
+    s = pd.to_numeric(series,errors='coerce').sort_index().asfreq(pd.Timedelta(seconds=epoch_seconds))
+    if (s.dropna()<0).any(): raise ValueError('Count non-wear requires nonnegative activity counts.')
+    minute=s.resample('1min').sum(min_count=int(60/epoch_seconds))
+    v=minute.to_numpy(dtype=float); zero=v==0; eligible=zero.copy()
+    n=len(v); i=0
+    while i<n:
+        if not np.isfinite(v[i]) or zero[i]: i+=1; continue
+        j=i+1
+        while j<n and np.isfinite(v[j]) and not zero[j]: j+=1
+        if j-i<=2 and i>0 and j<n and zero[i-1] and zero[j]:
+            if method=='troiano' and np.all(v[i:j]<=100): eligible[i:j]=True
+            if method=='choi' and i>=30 and j+30<=n and zero[i-30:i].all() and zero[j:j+30].all(): eligible[i:j]=True
+        i=j
+    minimum=90 if method=='choi' else 60
+    changes=np.flatnonzero(np.diff(np.r_[False,eligible,False].astype(int)))
+    intervals=[{'start':minute.index[a].isoformat(),'stop':(minute.index[b-1]+pd.Timedelta(minutes=1)).isoformat()} for a,b in zip(changes[::2],changes[1::2]) if b-a>=minimum]
+    return {'method':method,'windows_checked':int(np.isfinite(v).sum()),'nonwear_intervals':intervals,
+            'minimum_duration_minutes':minimum,'limitations':'Count-based operational implementation on complete one-minute sums; not validated against proprietary software.'}
+
+
+def select_nonwear(raw, settings, mapping):
+    """Select one estimator; imported/device wear masks remain separate."""
+    method=(settings or {}).get('nonwear_method','van_hees')
+    if method=='van_hees': return raw
+    if method=='none':
+        summary={'method':'none','windows_checked':0,'nonwear_intervals':[]}
+    else:
+        known_counts=str(mapping.get('units','')).lower()=='counts'
+        confirmed=(settings or {}).get('count_input_confirmed') and mapping.get('resolved')=='original'
+        if not (known_counts or confirmed):
+            raise ValueError('Choi/Troiano require additive activity counts. Choose Original counts (30 Hz GT3X), or explicitly confirm an imported original count column. ENMO/MAD/PIM/ZCM/TAT are not counts.')
+        series=getattr(raw,'raw_data',None)
+        if not isinstance(series,pd.Series): series=raw.data
+        epoch=pd.Timedelta(raw.frequency).total_seconds()
+        summary=count_nonwear_intervals(series,method,epoch)
+    raw._ui_nonwear_summary=summary;raw._ui_nonwear_intervals=summary['nonwear_intervals']
+    return raw

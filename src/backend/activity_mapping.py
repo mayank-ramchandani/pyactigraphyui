@@ -137,7 +137,12 @@ def normalize_activity_signal_settings(value: Any, activity_mapping: Any = "auto
         raise ValueError("Custom raw-acceleration processing cannot be applied to original device activity/counts. Select a raw-derived activity representation.")
     if raw_signal["enabled"] and mapping == "enmo" and raw_signal["normalization"] != "positive_deviation":
         raise ValueError("ENMO requires positive (magnitude − 1 g) normalization. Select that normalization or use processed acceleration for another custom signal.")
+    nonwear_method = str(payload.get("nonwearMethod", payload.get("nonwear_method", "van_hees"))).lower()
+    if nonwear_method not in {"van_hees", "choi", "troiano", "none"}:
+        raise ValueError("Unknown non-wear method.")
     return {
+        "nonwear_method": nonwear_method,
+        "count_input_confirmed": payload.get("countInputConfirmed", payload.get("count_input_confirmed", False)) is True,
         "epoch_seconds": epoch_seconds,
         "raw_signal": raw_signal,
         "threshold_method": method,

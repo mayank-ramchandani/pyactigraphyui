@@ -418,10 +418,10 @@ ALGO_TO_SRI_KEY = {
 }
 
 IMPLEMENTED_FAMILY_METRICS = {
-    "amplitude": ["ra", "rap"],
+    "amplitude": ["l5", "m10", "l5p", "m10p", "ra", "rap"],
     "rhythm": ["is", "iv", "ism", "ivm", "isp", "ivp"],
     "sleep": ["sri", "tst", "waso", "sleep_efficiency"],
-    "fragmentation": ["kra", "kar"],
+    "fragmentation": ["pra", "par", "kra", "kar"],
 }
 
 ADVANCED_FAMILY_IDS = {"flm", "mfdfa", "ssa", "clustering"}
@@ -1247,9 +1247,34 @@ def _compute_waso_and_efficiency(score, windows, window_quality=None, minimum_co
 def compute_metric(raw, metric_id, params=None):
     params = params or {}
 
-    if metric_id in {"is", "iv", "ism", "ivm", "isp", "ivp", "rap"}:
+    if metric_id in {"is", "iv", "ism", "ivm", "isp", "ivp", "rap", "l5p", "m10p"}:
         if _consecutive_valid_day_count(raw) < _minimum_valid_days_for_rhythm(raw):
             return None
+
+    if metric_id == "average_daily_activity":
+        method = getattr(raw, "average_daily_activity", None)
+        if not callable(method):
+            return None
+        return _safe_call(method, freq=params.get("freq", "5min"), cyclic=bool(params.get("cyclic", False)),
+                          binarize=bool(params.get("binarize", False)), threshold=params.get("threshold", 4),
+                          time_origin=params.get("time_origin"), whs=params.get("whs", "1h"))
+
+    if metric_id in {"l5", "m10"}:
+        method = getattr(raw, metric_id.upper(), None)
+        return _safe_call(method, binarize=params.get("binarize", False), threshold=params.get("threshold", 4)) if callable(method) else None
+
+    if metric_id in {"l5p", "m10p"}:
+        # Native pyActigraphy uses L5p and M10p (lowercase trailing p).
+        # The previous .upper() lookup returned L5P/M10P and silently lost
+        # both metrics even when the methods existed.
+        method = getattr(raw, {"l5p": "L5p", "m10p": "M10p"}[metric_id], None)
+        return _safe_call(method, period=params.get("period", "7D"), binarize=params.get("binarize", False),
+                          threshold=params.get("threshold", 4), verbose=False) if callable(method) else None
+
+    if metric_id in {"pra", "par"}:
+        method = getattr(raw, "pRA" if metric_id == "pra" else "pAR", None)
+        return _safe_call(method, threshold=params.get("threshold", 4),
+                          start=params.get("start") or None, period=params.get("period") or None) if callable(method) else None
 
     if metric_id == "ra":
         return _safe_call(raw.RA, binarize=params.get("binarize", True), threshold=params.get("threshold", 4))
@@ -1381,6 +1406,19 @@ def compute_sleep_metrics(raw, selected_metrics=None, algorithm_request=None, sl
         except Exception:
             results["sri"] = None
 
+    if "sleep_midpoint" in selected_metrics:
+        method = getattr(raw, "SleepMidPoint", None)
+        algo_key = ALGO_TO_SRI_KEY.get(algorithm)
+        if callable(method) and scorer is not None and _consecutive_valid_day_count(raw) >= _minimum_valid_days_for_rhythm(raw):
+            # pyActigraphy returns a time-of-day or timedelta-like result depending on version/options.
+            midpoint = _safe_call(method, freq="5min", bin_threshold=4, to_td=True, algo=algo_key)
+            if isinstance(midpoint, pd.Timedelta):
+                results["sleep_midpoint"] = float(midpoint.total_seconds() / 60.0)
+            else:
+                results["sleep_midpoint"] = _json_ready_metric_value(midpoint)
+        else:
+            results["sleep_midpoint"] = None
+
     if "tst" in selected_metrics:
         try:
             with diagnostic_stage("metric.tst", category="metric", details={"metric_id": "tst", "algorithm": algorithm}):
@@ -1431,6 +1469,33 @@ def compute_sleep_metrics(raw, selected_metrics=None, algorithm_request=None, sl
                 {key: _json_ready_metric_value(value) for key, value in item.items() if key != "score"}
                 for item in sleep_window_quality
             ]
+            # Actual night-level scoring from the existing chosen pyActigraphy
+            # method. Do not substitute a GGIR method or invent sleep for
+            # windows with inadequate coverage. Kept separate from QC days.
+            nightly = []
+            for window in sleep_window_quality:
+                scored = window.get("score")
+                eligible = bool(window.get("eligible") and scored is not None and len(scored))
+                epoch_minutes = _epoch_minutes(scored.index) if eligible else None
+                asleep = (scored > 0) if eligible else None
+                tst = float(asleep.sum()) * epoch_minutes if eligible else None
+                waso = None
+                if eligible and bool(asleep.any()):
+                    pos = asleep.to_numpy().nonzero()[0][0]
+                    waso = float((~asleep.iloc[pos:]).sum()) * epoch_minutes
+                observed = window.get("observed_minutes") or 0
+                nightly.append({
+                    "sleep_night_start_date": str(window.get("start") or "")[:10],
+                    "sleep_window_start": window.get("start"),
+                    "sleep_window_stop": window.get("stop"),
+                    "sleep_window_valid": bool(eligible),
+                    "sleep_window_coverage": window.get("coverage_fraction"),
+                    "sleep_observed_minutes": round(float(observed), 4),
+                    "sleep_tst_minutes": round(tst, 4) if tst is not None else None,
+                    "sleep_waso_minutes": round(waso, 4) if waso is not None else None,
+                    "sleep_efficiency_percent": round((tst / observed * 100), 4) if tst is not None and observed > 0 else None,
+                })
+            results["sleep_window_nights"] = nightly
         results["sleep_window_estimated"] = bool(window_metadata.get("estimated"))
         details = window_metadata.get("details") or _sleep_window_detail_payload(sleep_windows, window_metadata)
         if details:
@@ -1570,8 +1635,8 @@ def _run_basic_pyactigraphy_analysis_single(raw, metric_requests=None, family_re
             elif family_id in ADVANCED_FAMILY_IDS:
                 results[family_id] = _run_advanced_family_placeholder(family_id)
 
-    rest_and_fragmentation_ids = {"ra", "is", "iv", "ism", "ivm", "isp", "ivp", "rap", "kra", "kar"}
-    sleep_ids = {"sri", "tst", "waso", "sleep_efficiency"}
+    rest_and_fragmentation_ids = {"average_daily_activity", "l5", "m10", "l5p", "m10p", "ra", "is", "iv", "ism", "ivm", "isp", "ivp", "rap", "pra", "par", "kra", "kar"}
+    sleep_ids = {"sri", "sleep_midpoint", "tst", "waso", "sleep_efficiency"}
 
     selected_metric_ids = [item.get("id") for item in metric_requests if item.get("id")]
 

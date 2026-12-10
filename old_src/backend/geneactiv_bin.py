@@ -6,6 +6,7 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
+from .nonwear import TriaxialNonwear
 from .activity_mapping import (
     attach_mapping_metadata,
     mapping_metadata,
@@ -270,33 +271,37 @@ def _infer_frequency_seconds(index):
     return 60.0
 
 
-def _np_is(df, binarize=False, threshold=0):
+def _np_is(df, binarize=False, threshold=0, freq="1h"):
+    """Clock-profile variance / total variance (pyActigraphy definition).
+
+    This helper is used for the lightweight light-data object, NOT the native
+    GENEActiv activity metrics. The latter delegate to BaseRaw directly.
+    """
+    work = df.astype(float)
     if binarize:
-        work = (df > float(threshold)).astype(float).where(df.notna())
-    else:
-        work = df.astype(float)
-    hourly = work.resample("1h").mean().dropna(how="all")
-    if hourly.empty:
+        work = (work > float(threshold)).astype(float).where(work.notna())
+    resampled = work.resample(freq, origin="start").sum(min_count=1)
+    if resampled.empty:
         return pd.Series(dtype=float, name="IS")
-    by_hour = hourly.groupby(hourly.index.hour).mean()
-    grand = hourly.mean()
-    numerator = ((by_hour - grand) ** 2).sum() * len(hourly)
-    denominator = ((hourly - grand) ** 2).sum() * len(by_hour)
-    return (numerator / denominator.replace(0, pd.NA)).rename("IS")
+    profile = resampled.groupby([
+        resampled.index.hour, resampled.index.minute, resampled.index.second
+    ]).mean()
+    total_variance = resampled.var()
+    output = profile.var() / total_variance.replace(0, np.nan)
+    return output.rename("IS")
 
 
-def _np_iv(df, binarize=False, threshold=0):
+def _np_iv(df, binarize=False, threshold=0, freq="1h"):
+    """Mean squared consecutive change / total variance (native definition)."""
+    work = df.astype(float)
     if binarize:
-        work = (df > float(threshold)).astype(float).where(df.notna())
-    else:
-        work = df.astype(float)
-    hourly = work.resample("1h").mean().dropna(how="all")
-    if len(hourly) < 2:
+        work = (work > float(threshold)).astype(float).where(work.notna())
+    resampled = work.resample(freq, origin="start").sum(min_count=1)
+    if resampled.empty:
         return pd.Series(dtype=float, name="IV")
-    grand = hourly.mean()
-    numerator = (hourly.diff().dropna() ** 2).sum() * len(hourly)
-    denominator = ((hourly - grand) ** 2).sum() * (len(hourly) - 1)
-    return (numerator / denominator.replace(0, pd.NA)).rename("IV")
+    total_variance = resampled.var()
+    output = resampled.diff().pow(2).mean() / total_variance.replace(0, np.nan)
+    return output.rename("IV")
 
 
 def _series_frequency(series: pd.Series) -> pd.Timedelta:
@@ -401,198 +406,170 @@ class GeneActivRaw:
             series = series[~pd.isna(series.index)]
         return series.sort_index()
 
-    def _auto_rest_threshold(self, manual=None):
-        if manual not in (None, "", "automatic"):
-            try:
-                return float(manual)
-            except Exception:
-                pass
-        series = self._activity_series()
-        if len(series) == 0:
-            return 10.0
-        try:
-            # ENMO is in mg. The quantile guard adapts to recordings with
-            # different dynamic ranges while keeping a practical floor.
-            return float(max(10.0, min(50.0, series.quantile(0.30))))
-        except Exception:
-            return 10.0
+    def _native_pyactigraphy(self):
+        """Return a native pyActigraphy 1.2.x BaseRaw on the SAME cleaned epochs.
 
-    def _rest_score(self, threshold=None):
-        series = self.raw_data
-        if len(series) == 0 or not series.notna().any():
-            return pd.Series(dtype=float, name="sleep_score")
-        threshold = self._auto_rest_threshold(threshold)
-        score = (series <= threshold).astype(float).where(series.notna())
-        score.name = "sleep_score"
-        return score
+        A native delegate is preferable to reimplementing metrics: ISm/IVm
+        require multi-frequency averaging, and kRA/kAR require sustained-bout
+        probabilities and LOWESS. This adapter preserves timestamps, NaNs and
+        the final QC mask, and uses the native library for every metric below.
+        """
+        from pyActigraphy.io import BaseRaw
 
-    # These lightweight sleep-scoring fallbacks make directly decoded
-    # GENEActiv .bin files usable in the UI even though they are not native
-    # pyActigraphy Raw objects. They intentionally return a binary rest/sleep
-    # series so downstream TST/WASO/SE code can run instead of failing with
-    # missing-method errors.
-    def CK(self, settings=None, threshold=None, rescoring=True):
-        return self._rest_score(None)
+        series = pd.to_numeric(self.data, errors="coerce")
+        if not isinstance(series, pd.Series) or not isinstance(series.index, pd.DatetimeIndex):
+            raise ValueError("GENEActiv metrics require a timestamp-indexed Series")
+        series = series.sort_index()
+        if len(series) < 2 or series.index.has_duplicates:
+            raise ValueError("GENEActiv metrics require at least 2 unique timestamped epochs")
+        freq = _series_frequency(series)
+        if freq <= pd.Timedelta(0):
+            raise ValueError("The recording has an invalid epoch frequency")
+        # Guard against silently discarding off-grid samples when filling gaps.
+        grid_ns = int(freq.value)
+        origin_ns = int(series.index[0].value)
+        if np.any((series.index.asi8 - origin_ns) % grid_ns != 0):
+            raise ValueError("Irregular/off-grid GENEActiv epochs; resample explicitly before metrics")
+        series = series.asfreq(freq)
+        native = BaseRaw(
+            name=self.name,
+            uuid=str((self.metadata or {}).get("uuid") or self.name),
+            format=self.format,
+            axial_mode=None,
+            start_time=series.index[0],
+            period=series.index[-1] - series.index[0],
+            frequency=freq,
+            data=series,
+            light=None,
+        )
+        # pyActigraphy's default resample uses sum(), which would otherwise
+        # turn all-missing windows into zero. Treat NaNs as explicit masked epochs
+        # so any incomplete resampled window remains missing on BOTH sides.
+        native.mask = series.notna().astype(int)
+        native.mask_inactivity = True
+        native.exclude_if_mask = True
+        return native
+
+    def _native_metric(self, method_name, *args, **kwargs):
+        native = self._native_pyactigraphy()
+        return getattr(native, method_name)(*args, **kwargs)
+
+    # Scoring algorithms are delegated as well; do not silently replace
+    # pyActigraphy's real scoring with a single acceleration threshold.
+    def CK(self, settings="30sec_max_non_overlap", threshold=1.0, rescoring=True):
+        return self._native_metric("CK", settings=settings, threshold=threshold, rescoring=rescoring)
 
     def Sadeh(self):
-        return self._rest_score(None)
+        return self._native_metric("Sadeh")
 
     def Scripps(self):
-        return self._rest_score(None)
+        return self._native_metric("Scripps")
 
     def Oakley(self, threshold="automatic"):
-        return self._rest_score(None if threshold == "automatic" else threshold)
+        return self._native_metric("Oakley", threshold=threshold)
 
     def resampled_data(self, freq="1min", binarize=False, threshold=4):
-        series = self.raw_data.resample(freq).mean()
-        if binarize:
-            series = (series > float(threshold)).astype(float).where(series.notna())
-        return series
+        return self._native_metric("resampled_data", freq, binarize=binarize, threshold=threshold)
 
     @property
     def frequency(self):
-        return _series_frequency(self._activity_series())
-
-    def _run_scoring_mixin(self, method_name, *args, **kwargs):
-        from pyActigraphy.sleep.scoring_base import ScoringMixin
-        method = getattr(ScoringMixin, method_name)
-        original_data = self.data
-        try:
-            series = self._activity_series()
-            freq = _series_frequency(series)
-            # ScoringMixin algorithms use ``index.freq`` internally. ``asfreq``
-            # sets it explicitly and represents real recording gaps as NaN.
-            self.data = series.asfreq(freq)
-            return method(self, *args, **kwargs)
-        finally:
-            self.data = original_data
+        return _series_frequency(self.raw_data)
 
     def Crespo(self, *args, **kwargs):
-        # Use the actual pyActigraphy implementation on the streaming-decoded
-        # epoch series. GeneActivRaw provides the Raw-like ``data``,
-        # ``raw_data``, ``frequency``, and ``resampled_data`` interfaces used by
-        # the scoring mixin.
-        try:
-            return self._run_scoring_mixin("Crespo", *args, **kwargs)
-        except Exception:
-            # Defensive fallback for environments where pyActigraphy cannot be
-            # imported. This is intentionally not used for AoT detection.
-            return (self._activity_series() > self._auto_rest_threshold(None)).astype(int)
+        return self._native_metric("Crespo", *args, **kwargs)
 
     def Crespo_AoT(self, *args, **kwargs):
-        try:
-            return self._run_scoring_mixin("Crespo_AoT", *args, **kwargs)
-        except Exception as exc:
-            raise RuntimeError(f"pyActigraphy Crespo_AoT could not run on the decoded GENEActiv series: {exc}") from exc
+        return self._native_metric("Crespo_AoT", *args, **kwargs)
 
     def Roenneberg(self, *args, **kwargs):
-        try:
-            return self._run_scoring_mixin("Roenneberg", *args, **kwargs)
-        except Exception:
-            return self._rest_score(None)
+        return self._native_metric("Roenneberg", *args, **kwargs)
 
     def Roenneberg_AoT(self, *args, **kwargs):
-        try:
-            return self._run_scoring_mixin("Roenneberg_AoT", *args, **kwargs)
-        except Exception as exc:
-            raise RuntimeError(f"pyActigraphy Roenneberg_AoT could not run on the decoded GENEActiv series: {exc}") from exc
+        return self._native_metric("Roenneberg_AoT", *args, **kwargs)
 
-    def SleepRegularityIndex(self, algo=None, threshold=None):
-        score = self._rest_score(threshold)
-        if len(score) == 0 or not score.notna().any():
-            return None
-        try:
-            previous = score.copy()
-            previous.index = previous.index + pd.Timedelta("24h")
-            pairs = pd.concat([score.rename("current"), previous.rename("previous")], axis=1, join="inner").dropna()
-            if len(pairs) == 0:
-                return None
-            same_state = (pairs["current"] == pairs["previous"]).mean()
-            return float(200.0 * same_state - 100.0)
-        except Exception:
-            return None
+    def SleepRegularityIndex(self, *args, **kwargs):
+        return self._native_metric("SleepRegularityIndex", *args, **kwargs)
 
-    def _transition_probability(self, from_active, to_active, threshold=4):
-        series = self.raw_data
-        if len(series) < 2 or series.notna().sum() < 2:
-            return None
-        active = (series > float(threshold)).where(series.notna())
-        pairs = pd.concat([active.shift(1).rename("previous"), active.rename("current")], axis=1).dropna()
-        if len(pairs) == 0:
-            return None
-        previous = pairs["previous"].astype(bool)
-        current = pairs["current"].astype(bool)
-        denominator = (previous == bool(from_active)).sum()
-        if denominator == 0:
-            return None
-        numerator = ((previous == bool(from_active)) & (current == bool(to_active))).sum()
-        return float(numerator / denominator)
+    def average_daily_activity(self, freq="5min", cyclic=False, binarize=True,
+                               threshold=4, time_origin=None, whs="1h"):
+        return self._native_metric("average_daily_activity", freq=freq, cyclic=cyclic,
+                                   binarize=binarize, threshold=threshold,
+                                   time_origin=time_origin, whs=whs)
 
-    def kRA(self, threshold=4, start=None, period=None, frac=0.3, it=0, logit=False, freq="1min"):
-        # Rest-to-active transition probability fallback.
-        return self._transition_probability(False, True, threshold=threshold)
+    def pRA(self, threshold=4, start=None, period=None):
+        return self._native_metric("pRA", threshold=threshold, start=start, period=period)
 
-    def kAR(self, threshold=4, start=None, period=None, frac=0.3, it=0, logit=False, freq="1min"):
-        # Active-to-rest transition probability fallback.
-        return self._transition_probability(True, False, threshold=threshold)
+    def pAR(self, threshold=4, start=None, period=None):
+        return self._native_metric("pAR", threshold=threshold, start=start, period=period)
+
+    def kRA(self, threshold=4, start=None, period=None, frac=0.3, it=0,
+            logit=False, freq=None, offset="15min"):
+        return self._native_metric("kRA", threshold=threshold, start=start,
+                                   period=period, frac=frac, it=it, logit=logit,
+                                   freq=freq, offset=offset)
+
+    def kAR(self, threshold=4, start=None, period=None, frac=0.3, it=0,
+            logit=False, freq=None, offset="15min"):
+        return self._native_metric("kAR", threshold=threshold, start=start,
+                                   period=period, frac=frac, it=it, logit=logit,
+                                   freq=freq, offset=offset)
 
     def L5(self, binarize=True, threshold=4):
-        series = self._activity_series()
-        if binarize:
-            series = (series > float(threshold)).astype(float)
-        _start, value = _lmx_from_average_day(series, "5h", lowest=True)
-        return value
+        return self._native_metric("L5", binarize=binarize, threshold=threshold)
 
     def M10(self, binarize=True, threshold=4):
-        series = self._activity_series()
-        if binarize:
-            series = (series > float(threshold)).astype(float)
-        _start, value = _lmx_from_average_day(series, "10h", lowest=False)
-        return value
+        return self._native_metric("M10", binarize=binarize, threshold=threshold)
 
     def RA(self, binarize=True, threshold=4):
-        series = self._activity_series()
-        if binarize:
-            series = (series > float(threshold)).astype(float)
-        l5_start, l5 = _lmx_from_average_day(series, "5h", lowest=True)
-        m10_start, m10 = _lmx_from_average_day(series, "10h", lowest=False)
-        denominator = (m10 + l5) if m10 is not None and l5 is not None else None
-        value = ((m10 - l5) / denominator) if denominator not in (None, 0) else None
+        native = self._native_pyactigraphy()
+        ra = native.RA(binarize=binarize, threshold=threshold)
         self._ui_last_ra_components = {
-            "method": "pyactigraphy_average_daily_profile_equivalent",
+            "method": "native_pyactigraphy_BaseRaw_1_2_x",
             "binarize": bool(binarize),
             "threshold": float(threshold),
-            "l5": l5,
-            "m10": m10,
-            "l5_start": str(l5_start) if l5_start is not None else None,
-            "m10_start": str(m10_start) if m10_start is not None else None,
-            "ra": value,
-            "ra_at_upper_boundary": bool(value is not None and abs(float(value) - 1.0) < 1e-12),
+            "l5": native.L5(binarize=binarize, threshold=threshold),
+            "m10": native.M10(binarize=binarize, threshold=threshold),
+            "ra": ra,
+            "l5_start": None,
+            "m10_start": None,
         }
-        return value
+        return ra
 
-    def IS(self, freq="1min", binarize=True, threshold=4):
-        df = self.data.rename("activity").to_frame()
-        return _np_is(df, binarize=binarize, threshold=threshold).get("activity")
+    def IS(self, freq="1h", binarize=True, threshold=4):
+        return self._native_metric("IS", freq=freq, binarize=binarize, threshold=threshold)
 
-    def IV(self, freq="1min", binarize=True, threshold=4):
-        df = self.data.rename("activity").to_frame()
-        return _np_iv(df, binarize=binarize, threshold=threshold).get("activity")
+    def IV(self, freq="1h", binarize=True, threshold=4):
+        return self._native_metric("IV", freq=freq, binarize=binarize, threshold=threshold)
 
     def ISm(self, freqs=None, binarize=True, threshold=4):
-        return self.IS(binarize=binarize, threshold=threshold)
+        kwargs={"binarize":binarize, "threshold":threshold}
+        if freqs is not None: kwargs["freqs"]=freqs
+        return self._native_metric("ISm", **kwargs)
 
     def IVm(self, freqs=None, binarize=True, threshold=4):
-        return self.IV(binarize=binarize, threshold=threshold)
+        kwargs={"binarize":binarize, "threshold":threshold}
+        if freqs is not None: kwargs["freqs"]=freqs
+        return self._native_metric("IVm", **kwargs)
 
-    def ISp(self, period="7D", freq="1min", binarize=True, threshold=4, verbose=False):
-        return self.data.resample(period).apply(lambda x: GeneActivRaw(x, self.light).IS(binarize=binarize, threshold=threshold))
+    def ISp(self, period="7D", freq="1h", binarize=True, threshold=4, verbose=False):
+        return self._native_metric("ISp", period=period, freq=freq,
+                                   binarize=binarize, threshold=threshold, verbose=verbose)
 
-    def IVp(self, period="7D", freq="1min", binarize=True, threshold=4, verbose=False):
-        return self.data.resample(period).apply(lambda x: GeneActivRaw(x, self.light).IV(binarize=binarize, threshold=threshold))
+    def IVp(self, period="7D", freq="1h", binarize=True, threshold=4, verbose=False):
+        return self._native_metric("IVp", period=period, freq=freq,
+                                   binarize=binarize, threshold=threshold, verbose=verbose)
+
+    def L5p(self, period="7D", binarize=True, threshold=4, verbose=False):
+        return self._native_metric("L5p", period=period, binarize=binarize,
+                                   threshold=threshold, verbose=verbose)
+
+    def M10p(self, period="7D", binarize=True, threshold=4, verbose=False):
+        return self._native_metric("M10p", period=period, binarize=binarize,
+                                   threshold=threshold, verbose=verbose)
 
     def RAp(self, period="7D", binarize=True, threshold=4, verbose=False):
-        return self.data.resample(period).apply(lambda x: GeneActivRaw(x, self.light).RA(binarize=binarize, threshold=threshold))
+        return self._native_metric("RAp", period=period, binarize=binarize,
+                                   threshold=threshold, verbose=verbose)
 
 
 def looks_like_geneactiv_bin(file_path: str) -> bool:
@@ -667,6 +644,7 @@ def read_raw_geneactiv_bin(
         "lux": 1.0,
     }
 
+    nonwear_screen = TriaxialNonwear()
     buckets: Dict[int, Dict[str, float]] = {}
     mad_by_bucket: Dict[int, float] = {}
     active_mad_bucket_ns: Optional[int] = None
@@ -785,10 +763,11 @@ def read_raw_geneactiv_bin(
         page_ns = int(page_time.value)
         ns_per_sample = int(round(1_000_000_000 / float(freq)))
         temperature = _parse_float(page.get("temperature"))
-        decoded = _decode_measurement_array(page_hex, calibration, include_axes=custom_processor is not None)
+        decoded = _decode_measurement_array(page_hex, calibration, include_axes=True)
         enmo_values, vm_values, light_lux_values = decoded[:3]
         if enmo_values is None or vm_values is None or light_lux_values is None or len(enmo_values) == 0:
             return
+        nonwear_screen.add(decoded[3], page_ns / 1_000_000_000.0, float(freq))
         use_processed_acc = requested_mapping in {"auto", "accelerometer"}
         if custom_processor is not None:
             dynamic_values = custom_processor.apply(decoded[3], page_ns / 1_000_000_000.0, float(freq))
@@ -1068,4 +1047,6 @@ def read_raw_geneactiv_bin(
             "available_activity_mappings": ["auto", "accelerometer", "mad", "enmo", "pim", "zcm", "tat"],
         },
     )
+    raw._ui_nonwear_summary = nonwear_screen.finish()
+    raw._ui_nonwear_intervals = raw._ui_nonwear_summary["nonwear_intervals"]
     return attach_mapping_metadata(raw, activity_mapping_metadata)

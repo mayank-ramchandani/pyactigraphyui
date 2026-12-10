@@ -30,7 +30,7 @@ ActiLab's **existing** auto source mapping uses vendor activity for count files 
 |---|---|---|
 | Activity representation | Auto (source activity or existing processed acc) | Visible in results and metadata; **not** automatically the same as GGIR ENMO |
 | Raw activity epoch | **30 s** (ActiLab legacy default) | Select 5, 10, 15, 30 or 60 s in Step 3 before preview/analysis. 5 s is the GGIR short-epoch reference. A native counts/epoch file retains its input epoch. |
-| Optional custom raw preprocessing | **Off** | Only native GT3X and verified GENEActiv BIN allow optional filters/magnitude/gravity settings. These settings carry over to downstream activity analysis and are recorded. |
+| Optional custom raw preprocessing | **Off** | Native GT3X, verified GENEActiv BIN and Axivity CWA allow optional filters/magnitude/gravity settings. These settings carry over to downstream activity analysis and are recorded. |
 | Missing data | Retain `NaN` / unavailable | Never convert gaps to zero movement. |
 | Detected/mapped non-wear | Respect when provided | Does not claim GGIR detector equivalence across devices. |
 | Minimum analyzable hours | **16 h/day** | ActiLab default, configurable in Step 7; do not misattribute this as the universal GGIR default. |

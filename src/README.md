@@ -81,3 +81,7 @@ This source revision adds configurable 5/10/15/30/60-second epoch reduction for 
 - **GGIR speed/quality benchmarking:** `validation/benchmark_ggir.py` (ActiLab HTTP, JSON/CSV and timers) plus `validation/run_ggir_benchmark.R` (GGIR Part 1/2 timings). See [`docs/GGIR_COMPARISON_PROTOCOL.md`](docs/GGIR_COMPARISON_PROTOCOL.md) for prerequisites and reproducible commands.
 
 The ZIP supplied for this revision includes the `src/` tree only. Merge this with your existing root-level Vite/package setup and backend deployment configuration.
+
+### December 2026 update
+
+See [implementation and deployment notes](docs/DECEMBER_UPDATE_STATUS.md) for the shared ActiPy native raw pipeline, non-wear selection, session restoration, annotations, citation/privacy guidance, testing and deployment limitations. These notes supersede older references to the Oxford 2 MiB raw-conversion gate and the previous default rest/non-wear algorithms.

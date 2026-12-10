@@ -601,7 +601,7 @@ export default function MetricsPanel({
           Use sleep diary windows when available. If no diary is uploaded, the app can estimate the main sleep/rest window only with pyActigraphy onset/offset detection.
           The default automatic method is <BubbleInfo
             label="Crespo_AoT"
-            content="Crespo_AoT estimates activity offset/onset periods from the rest-activity pattern. It is a practical default for detecting the main rest window when no sleep diary is uploaded."
+            content="Crespo_AoT estimates activity offset/onset periods from the rest-activity pattern. It is an alternative to Roenneberg_AoT for detecting the main rest window when no sleep diary is uploaded."
           />.
           An alternative is <BubbleInfo
             label="Roenneberg_AoT"
@@ -649,12 +649,12 @@ export default function MetricsPanel({
               <label>
                 <div style={{ fontWeight: 600, marginBottom: 5 }}>Detection method</div>
                 <select
-                  value={sleepWindowSettings?.method || "crespo_aot"}
+                  value={sleepWindowSettings?.method || "roenneberg_aot"}
                   onChange={(e) => setSleepWindowSettings((prev) => ({ ...prev, method: e.target.value }))}
                   style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: "1px solid #86efac" }}
                 >
+                  <option value="roenneberg_aot">pyActigraphy Roenneberg_AoT (default)</option>
                   <option value="crespo_aot">pyActigraphy Crespo_AoT</option>
-                  <option value="roenneberg_aot">pyActigraphy Roenneberg_AoT</option>
                 </select>
               </label>
               <label>
@@ -687,8 +687,8 @@ export default function MetricsPanel({
                 Leave parameter mode on <strong>default</strong> for pyActigraphy's documented defaults, or choose <strong>custom</strong> and edit the values below.
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
-                {((sleepWindowSettings?.method || "crespo_aot") === "crespo_aot" ? crespoAotParams : roennebergAotParams).map((param) => {
-                  const groupName = (sleepWindowSettings?.method || "crespo_aot") === "crespo_aot" ? "crespoParams" : "roennebergParams";
+                {((sleepWindowSettings?.method || "roenneberg_aot") === "crespo_aot" ? crespoAotParams : roennebergAotParams).map((param) => {
+                  const groupName = (sleepWindowSettings?.method || "roenneberg_aot") === "crespo_aot" ? "crespoParams" : "roennebergParams";
                   return (
                     <div key={`sleep-window-${groupName}-${param.name}`}>
                       <div style={{ fontWeight: 600, marginBottom: 5 }}>{param.label}</div>

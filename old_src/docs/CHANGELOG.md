@@ -1,3 +1,28 @@
+## 12 November 2026 — local CLI, high-priority catalog, raw non-wear QC, three-way agreement
+
+- Added a Linux/macOS/WSL local staged processing CLI, with per-file QC, masked epoch exports, rhythm/sleep/light analysis, daily/aggregate files and provenance.
+- Added a streaming triaxial 60-minute / 15-minute GGIR-inspired non-wear screening for supported raw GENEActiv, GT3X and mapped XYZ. This is **not** Crespo/Roenneberg and **not** a GGIR-equivalent reproduction.
+- Exposed native sample frequency, valid hours, daily detected non-wear and valid-day counts to QC and initial QC exports.
+- Added high-priority pyActigraphy rhythm/profile/period and SleepMidPoint entries in the metrics UI / backend; placed the high-priority rest/activity entries first.
+- Added native pyActigraphy reference script and pairwise + all-three statistic scripts (kappa, CCC, ICC, Bland–Altman).
+- Added all-row catalog implementation-status audit. GGIR standard / extended cosinor and SPT-specific non-wear remain explicitly pending.
+- Added full [CLI documentation](CLI_AND_VALIDATION.md).
+
+## 2026-11-05 — Initial QC-only export and GGIR benchmark tooling
+
+- Added Step 2 per-file and combined QC CSV export; includes current validity settings and flags absent non-wear information as unavailable.
+- Added automated ActiLab and optional GGIR Part-by-Part timing / QA scripts in `validation/`.
+- Documented automatic input readers, sources, transformations and limitations for every supported format.
+
+## 2026-10-19 — Plug-and-play import, selectable epochs and research summary outputs
+
+- Added selectable raw activity epochs (5, 10, 15, 30 or 60 seconds); preserved existing 30-second default and explained GGIR's five-second reference base epoch. Raw measurements are reduced at the selected duration; pre-aggregated count/CSV files retain their native epoch.
+- Added CSV mapping for raw X/Y/Z and explicit gravity unit declaration, safe unit inference from headers, optional light/temperature/non-wear parsing, and ENMO/MAD/PIM/ZCM/TAT reduction where supported. This path does not perform automatic GGIR calibration or HDCZA sleep detection.
+- Added daily QC/activity-window summaries, aggregated recording/participant CSV summaries, and a separate complete metadata JSON export, including untouched defaults and software/provenance details. Multi-file results are kept separated by filename; warnings continue to identify failures.
+- Added inline information bubbles in activity epoch, CSV mapping, sleep-scoring compatibility and export choices; an in-app plug-and-play documentation section and extended public method/validation guides.
+- Added a GGIR comparison CLI/protocol and a 130-entry candidate metric catalogue; **numerical validation has not been claimed**.
+- Added automated regression tests for raw XYZ mappings, epoch validation, QC/aggregate semantics and default metadata retention.
+
 ## 2026-10-16 — Raw preprocessing file-type eligibility
 
 - Custom raw acceleration preprocessing in Step 2 is only selectable when every uploaded actigraphy recording is a native `.gt3x` or `.bin` candidate (GENEActiv BIN content is verified by the backend).

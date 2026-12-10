@@ -58,12 +58,12 @@ export default function RawSignalProcessingPanel({
       <label className={`raw-signal-enable${available ? "" : " raw-signal-disabled"}`}>
         <input type="checkbox" disabled={!available} checked={enabled} onChange={(event) => patch({ enabled: event.target.checked })} />
         <span>Enable custom raw acceleration preprocessing</span>
-        <InfoBubble text="Only original high-frequency X/Y/Z acceleration recordings are eligible: native ActiGraph .gt3x or GENEActiv .bin. This option is unavailable for CSV, CWA, device counts, spreadsheets or other preprocessed/epoch-level files. A .bin must contain GENEActiv data; the server checks its content. With the setting off, existing ActiLab processing is unchanged." />
+        <InfoBubble text="Only original high-frequency X/Y/Z acceleration recordings are eligible: native ActiGraph .gt3x or GENEActiv .bin or Axivity .cwa. This option is unavailable for CSV, device counts, spreadsheets or other preprocessed/epoch-level files. A .bin must contain GENEActiv data; the server checks its content. With the setting off, existing ActiLab processing is unchanged." />
       </label>
       {!available && <p className="raw-signal-unavailable" role="status">
-        {availabilityMessage || "Only raw .gt3x and GENEActiv .bin recordings support custom preprocessing."}
+        {availabilityMessage || "Only raw .gt3x and GENEActiv .bin and Axivity .cwa recordings support custom preprocessing."}
         {unsupportedNames.length > 0 && <span className="raw-signal-unsupported-files"> Unsupported: {unsupportedNames.join(", ")}</span>}
-        <InfoBubble text="Filtering, vector magnitude and gravity normalization require the original high-frequency X/Y/Z samples, not values already aggregated into activity epochs. This feature is only implemented for native .gt3x and GENEActiv .bin files. Existing activity analysis remains available without custom processing." />
+        <InfoBubble text="Filtering, vector magnitude and gravity normalization require the original high-frequency X/Y/Z samples, not values already aggregated into activity epochs. This feature is only implemented for native .gt3x and GENEActiv .bin and Axivity .cwa files. Existing activity analysis remains available without custom processing." />
       </p>}
       {enabled && <>
         <div className="raw-signal-grid">

@@ -125,7 +125,7 @@ export default function FileSelectionPanel({
             }}
           >
             <div style={{ fontWeight: 800, color: "#1e3a8a", marginBottom: 4 }}>Accepted actigraphy files</div>
-            <div>Supported actigraphy file types: {acceptedActigraphyExtensions.join(", ")}. ActiGraph .gt3x and GENEActiv .bin recordings are inspected for embedded light later on the Other Sensors page.</div>
+            <div>Supported actigraphy file types: {acceptedActigraphyExtensions.join(", ")}. ActiGraph .gt3x, GENEActiv .bin and Axivity .cwa recordings are inspected for embedded light later on the Other Sensors page.</div>
             <div style={{ fontWeight: 800, color: "#1e3a8a", marginTop: 10, marginBottom: 4 }}>Multiple files allowed</div>
             <div>Multiple actigraphy files can be uploaded together when they use the same extension. Choose whether they are separate recordings or files from one participant that should be joined by their real timestamps. Joined mode applies throughout the workflow. Each file is processed independently to a common analytical epoch before joining. Different native accelerometer sampling rates are retained in provenance and trigger metric-specific information or warnings; incompatible source/device activity is rejected.</div>
           </div>

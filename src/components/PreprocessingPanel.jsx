@@ -66,7 +66,7 @@ function InitialQcCard({ entry, payload, loading, error, settings, onDownload })
             <div style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 12, color: payload.detected_nonwear_available ? "#155e75" : "#92400e" }}>
               <strong>Non-wear QC:</strong> {payload.nonwear_detection?.method === "triaxial_sd_range_60m_15m_ggir_inspired"
                 ? `GGIR-inspired raw-XYZ screening (${payload.nonwear_detection.windows_checked} eligible 60-minute windows; 15-minute steps). `
-                : payload.detected_nonwear_available ? "Existing device / imported wear mask. " : "Not estimable for these data. "}
+                : payload.detected_nonwear_available ? `${payload.nonwear_detection?.method || "Existing device / imported wear mask"}. ` : "Not estimable for these data. "}
               {payload.nonwear_detection?.limitations || ""} Crespo and Roenneberg classify rest/sleep and are not non-wear detectors.
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 12 }}>
@@ -120,6 +120,9 @@ function InitialQcCard({ entry, payload, loading, error, settings, onDownload })
 export default function PreprocessingPanel({
   title = "2. Initial QC",
   settings = {},
+  nonwearMethod = "van_hees",
+  countInputConfirmed = false,
+  onNonwearChange = () => {},
   rawSignalSettings = {},
   onRawSignalSettingsChange = () => {},
   activityMapping = "auto",
@@ -199,6 +202,13 @@ export default function PreprocessingPanel({
           ))}
           {entries.length === 0 && <div style={{ color: "#64748b" }}>Upload an actigraphy file in Step 1 to run initial QC.</div>}
         </div>
+      </div>
+      <div style={{border:"1px solid #dbeafe",borderRadius:12,padding:14,marginBottom:16}}>
+        <label><strong>Non-wear detection method</strong><br/><select value={nonwearMethod} onChange={e=>onNonwearChange({nonwearMethod:e.target.value})}>
+          <option value="van_hees">Van Hees 30-minute raw XYZ (default)</option><option value="choi">Choi (90-minute activity counts)</option><option value="troiano">Troiano (60-minute activity counts)</option><option value="none">No additional estimator (retain imported wear flags)</option>
+        </select></label>
+        <p style={{fontSize:13}}>Choi and Troiano require additive activity counts; select Original in Step 3. Do not apply them to ENMO, MAD, PIM, ZCM or TAT.</p>
+        {['choi','troiano'].includes(nonwearMethod) && <label><input type="checkbox" checked={countInputConfirmed} onChange={e=>onNonwearChange({countInputConfirmed:e.target.checked})}/> I confirm an imported Original activity column contains additive device counts.</label>}
       </div>
       <RawSignalProcessingPanel
         settings={rawSignalSettings}

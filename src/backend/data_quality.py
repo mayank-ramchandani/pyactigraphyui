@@ -288,7 +288,7 @@ def _nonwear_details(raw: Any, detected_available: bool) -> dict:
         return {k: v for k, v in info.items() if k != "nonwear_intervals"}
     if detected_available:
         return {"method": "native_or_uploaded_reader_wear_mask", "limitations": "Reader mask semantics depend on input format."}
-    return {"method": "unavailable", "limitations": "Requires triaxial native g-unit samples with at least one fully observed 60-minute window, or a trusted wear mask."}
+    return {"method": "unavailable", "limitations": "Requires sufficient triaxial native g-unit samples for the selected window, compatible original activity counts, or a trusted wear mask. Detection may also have been disabled."}
 
 
 def _native_sampling_rate(raw: Any) -> Optional[float]:

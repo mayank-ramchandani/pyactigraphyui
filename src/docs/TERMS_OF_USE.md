@@ -37,3 +37,9 @@ ActiLab uses open-source packages, including pyActigraphy and format-specific re
 ## Acceptable use
 
 Do not upload unlawful content, attempt unauthorized access, interfere with service operation, evade platform limits, or use ActiLab in a way that compromises other users, OBI infrastructure, or research data. Access may be limited or removed when needed to protect the service or comply with legal and institutional obligations.
+
+## European and other regulated research data
+
+Uploading, processing and deleting personal data are processing under GDPR. Removing identifiers alone does not necessarily anonymize health data. Before upload, obtain institutional authorization and confirm applicable lawful basis, special-category conditions, processor agreements, security, retention, and international-transfer safeguards. Canada's EU adequacy finding is limited to qualifying commercial organizations subject to PIPEDA; do not assume it covers this deployment. Confirm actual hosting, subprocessors, storage region and deletion arrangements with the operator. Do not upload personal data when these conditions cannot be met; use an institutionally approved local deployment instead. To the extent permitted by law, ActiLab does not accept liability for users' unauthorized uploads or failure to comply with applicable privacy law. This does not exclude the operator's own statutory obligations. These terms are not a certification of GDPR compliance.
+
+Session JSON exports may contain embedded diaries and other sensitive support files. They are unencrypted and must be stored securely.
