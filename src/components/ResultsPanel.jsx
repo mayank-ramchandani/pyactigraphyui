@@ -489,7 +489,7 @@ export default function ResultsPanel({
           lineHeight: 1.5,
         }}
       >
-        Selecting all activity/sleep metrics plus all light metrics can be slow, especially for large raw .bin or .gt3x files. This run has {selectedFileCount} file(s), {selectedMetricCount} activity/sleep metric(s), and {selectedLightMetricCount} light metric(s) selected. Keep this page open while the progress indicator updates.
+        Selecting all activity/sleep metrics plus all light metrics can be slow, especially for large raw .bin, .gt3x, or .cwa files. This run has {selectedFileCount} file(s), {selectedMetricCount} activity/sleep metric(s), and {selectedLightMetricCount} light metric(s) selected. Keep this page open while the progress indicator updates.
       </div>
 
       {actigraphyFiles.length > 0 && (

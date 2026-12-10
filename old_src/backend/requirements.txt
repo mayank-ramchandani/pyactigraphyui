@@ -11,7 +11,8 @@ imbalanced-learn==0.8.1
 numba==0.57.1
 
 pyActigraphy==1.2.2
-accelerometer==6.2.3
+accelerometer==6.2.3  # legacy converted CSV / diagnostics only
+actipy==3.6.1
 pygt3x==0.7.1
 agcounts==0.2.6
 # Runtime diagnostics (memory/process telemetry)

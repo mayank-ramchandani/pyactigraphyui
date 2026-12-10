@@ -10,12 +10,12 @@ export function getRawSignalFileEligibility(files = []) {
   const recordings = Array.isArray(files) ? files : [];
   const unsupported = recordings.filter((file) => {
     const name = String(file?.name || "").trim().toLowerCase();
-    return !name.endsWith(".gt3x") && !name.endsWith(".bin");
+    return !/([.]gt3x|[.](bin|cwa)([.]gz)?)$/.test(name);
   });
   if (recordings.length === 0) {
     return {
       eligible: false,
-      reason: "Upload a native .gt3x or GENEActiv .bin activity recording in Step 1 to enable custom raw preprocessing.",
+      reason: "Upload a native .gt3x, GENEActiv .bin or Axivity .cwa activity recording in Step 1 to enable custom raw preprocessing.",
       unsupportedNames: [],
     };
   }
@@ -24,8 +24,8 @@ export function getRawSignalFileEligibility(files = []) {
     return {
       eligible: false,
       reason: unsupported.length === recordings.length
-        ? "Custom raw preprocessing is unavailable for the uploaded file format. Only native .gt3x and GENEActiv .bin recordings are supported."
-        : "Custom raw preprocessing requires every uploaded actigraphy recording to be a native .gt3x or GENEActiv .bin file. Remove unsupported files or analyze the raw recordings separately.",
+        ? "Custom raw preprocessing is unavailable for the uploaded file format. Only native .gt3x, GENEActiv .bin and Axivity .cwa recordings are supported."
+        : "Custom raw preprocessing requires every uploaded actigraphy recording to be a native .gt3x, GENEActiv .bin or Axivity .cwa file. Remove unsupported files or analyze the raw recordings separately.",
       unsupportedNames: names,
     };
   }

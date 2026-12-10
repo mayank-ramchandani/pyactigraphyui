@@ -16,7 +16,7 @@ const DEFAULT_DOCS_URL = "https://github.com/mayank-ramchandani/pyactigraphyui/t
 
 const FILE_ROWS = [
   ["GENEActiv .bin", "Raw X/Y/Z acceleration, with embedded light and temperature", "Recommended source / processed acc", "ENMO, MAD, PIM, ZCM, and TAT are available. Embedded light is used only when present."],
-  ["Axivity .cwa", "Raw X/Y/Z acceleration", "Processed acc", "Other activity measures are available when they are present in a converted time-series file."],
+  ["Axivity .cwa", "Raw X/Y/Z acceleration", "Processed acc", "ActiPy decodes native XYZ; ENMO, MAD, PIM, ZCM and TAT are available."],
   ["ActiGraph .gt3x", "Raw X/Y/Z acceleration, with optional lux", "Recommended source / processed acc", "Activity analysis still works when the file contains no light data."],
   ["ActiGraph .agd", "Device activity counts", "Source/device activity", "Use this when the analysis should remain on the ActiGraph count scale."],
   ["Actiwatch .awd and other native pyActigraphy formats", "Device activity", "Source/device activity", "Available options depend on the information contained in the file."],
@@ -59,6 +59,7 @@ const SECTIONS = [
   { id: "results", label: "Results & export" },
   { id: "troubleshooting", label: "Troubleshooting" },
   { id: "methods", label: "Methods & reproducibility" },
+  { id: "citation", label: "How to cite ActiLab" },
   { id: "terms", label: "Terms of use" },
 ];
 
@@ -189,7 +190,7 @@ export default function DocumentationPanel({ onClose }) {
           <p style={{ marginBottom: 0 }}>Keep these settings for a standard analysis. Step 7 also contains the calendar-day versus recording-aligned 24-hour definition and the option to respect detected or mapped non-wear.</p>
         </Card>
         <Card title="Custom raw acceleration signal processing (Step 2)">
-          <p>Raw acceleration processing is optional and <strong>disabled by default</strong>. It operates on calibrated high-frequency X/Y/Z samples before the activity metric is aggregated into analysis epochs. Only native GT3X and GENEActiv BIN are supported for this optional pipeline in this release. The Step 2 checkbox is disabled whenever the uploaded actigraphy files are not eligible; hover over or focus the adjacent <strong>i</strong> bubble to see why. If multiple recordings are uploaded, all must be eligible, because the same raw-processing settings apply to the whole analysis. Switching to an incompatible upload turns custom processing off automatically. The server also verifies that .bin content is actually GENEActiv raw data. Converted CWA files, activity-count exports, and CSV time-series cannot use these raw operations.</p>
+          <p>Raw acceleration processing is optional and <strong>disabled by default</strong>. It operates on calibrated high-frequency X/Y/Z samples before the activity metric is aggregated into analysis epochs. Native GT3X, GENEActiv BIN and Axivity CWA use the ActiPy raw pipeline. The Step 2 checkbox is disabled whenever the uploaded actigraphy files are not eligible; hover over or focus the adjacent <strong>i</strong> bubble to see why. If multiple recordings are uploaded, all must be eligible, because the same raw-processing settings apply to the whole analysis. Switching to an incompatible upload turns custom processing off automatically. The server also verifies that .bin content is actually GENEActiv raw data. Already-converted CWA files, activity-count exports, and CSV time-series cannot use these raw operations.</p>
           <p><strong>Acceleration magnitude:</strong> <Code>sqrt(X² + Y² + Z²)</Code> expresses movement as the length of the triaxial acceleration vector. <strong>Filtering:</strong> choose no filter, low-pass, high-pass or band-pass Butterworth filtering; select filter order (1–8), cutoff frequencies (Hz), and whether to filter each axis before magnitude or the scalar magnitude afterwards. This ordering matters because filtering and vector magnitude do not commute.</p>
           <p><strong>Normalization:</strong> keep the magnitude, take its absolute amplitude, subtract a gravity reference (usually 1 g), take the absolute deviation <Code>|magnitude − 1 g|</Code>, or retain only positive deviations <Code>max(magnitude − 1 g, 0)</Code> (ENMO-type correction). A high-/band-pass filter attenuates static gravity; subtracting another 1 g afterward is therefore blocked as misleading. Choose the output unit (mg, g, or m/s²).</p>
           <p><strong>What happens to previews and downstream analyses?</strong> With custom raw processing enabled, the processed activity signal from Step 2 is aggregated using the activity metric selected in Step 3. The Step 4 activity plot uses that same metric and the actual processed units; its separate metric selector is hidden to avoid comparing the wrong signal. Initial QC and downstream masking, rest/activity, and sleep workflows use the processed epoch-level series. Raw X/Y/Z diagnostic samples and independent light/temperature measures remain unfiltered. Previously generated plots/results are cleared after changing the settings; reload the preview and rerun the analysis.</p>
@@ -241,7 +242,7 @@ export default function DocumentationPanel({ onClose }) {
         </Card>
         <Card title="Stage-by-stage terminal processing">
           <p>From inside the extracted <Code>src</Code> folder, run <Code>python -m validation.actilab_cli /path/to/recording.bin --stage qc --out results</Code> for non-wear and missingness, or change the stage to <Code>rhythm</Code>, <Code>sleep</Code>, <Code>light</Code>, or <Code>all</Code>. Use <Code>--activity enmo --epoch 30 --min-valid-hours 16</Code> and select any optional sleep or threshold settings.</p>
-          <p>Outputs include initial and final QC, detected non-wear, cleaned epoch data, metric availability, daily/aggregated CSV, and machine-readable configuration. The native triaxial non-wear screen is GGIR-inspired, not an exact replication. Crespo and Roenneberg remain rest/sleep classifiers.</p>
+          <p>Outputs include initial and final QC, detected non-wear, cleaned epoch data, metric availability, daily/aggregated CSV, and machine-readable configuration. The default Van Hees raw XYZ screen uses 30-minute non-overlapping windows; Choi and Troiano are count-based alternatives. These implementations require validation against reference software. Crespo and Roenneberg remain rest/sleep classifiers.</p>
         </Card>
         <Card title="Compare ActiLab, GGIR and pyActigraphy">
           <p><Code>validation/compare_outputs.py</Code> computes Cohen's kappa, categorical agreement, ICC, Lin's concordance, Bland–Altman limits, MAE, RMSE, and correlations for explicitly matched columns. <Code>validation/compare_three.py</Code> reports all three pairwise comparisons and triply matched rows. <Code>validation/pyactigraphy_reference.py</Code> separately calls native library methods on a common epoch input or supported pyActigraphy native recording. Read the guide for example commands and the metric mapping JSON.</p>
@@ -303,7 +304,7 @@ export default function DocumentationPanel({ onClose }) {
     sleep: (
       <div style={{ display: "grid", gap: 14 }}>
         <Card title="Sleep windows">
-          Upload a sleep diary or create file-specific bedtime and wake-time windows. When no diary is available, Crespo_AoT or Roenneberg_AoT can estimate a main rest window. The application does not create a lowest-activity fallback window when the selected method finds no usable onset and offset.
+          Upload a sleep diary or create file-specific bedtime and wake-time windows. When no diary is available, Roenneberg_AoT is the default and Crespo_AoT is the alternative for estimating a main rest window. The application does not create a lowest-activity fallback window when the selected method finds no usable onset and offset.
         </Card>
         <Card title="Classification algorithms">
           <Table headers={["Algorithm", "Context", "Purpose", "Important note"]} rows={algorithmRows} />
@@ -380,7 +381,7 @@ export default function DocumentationPanel({ onClose }) {
     methods: (
       <div style={{ display: "grid", gap: 14 }}>
         <Card title="pyActigraphy foundation">
-          Native file readers, non-parametric activity metrics, Crespo_AoT and Roenneberg_AoT procedures, and Cosinor modelling use pyActigraphy. The application prepares the selected scalar activity series, applies the chosen preprocessing, and then calls the corresponding methods. See the <a href="https://ghammad.github.io/pyActigraphy/" target="_blank" rel="noreferrer">pyActigraphy documentation</a>, <a href="https://github.com/ghammad/pyActigraphy" target="_blank" rel="noreferrer">source code</a>, and <a href="https://doi.org/10.1371/journal.pcbi.1009514" target="_blank" rel="noreferrer">package paper</a>.
+          Native epoch-file readers, non-parametric activity metrics, Crespo_AoT and Roenneberg_AoT procedures, and Cosinor modelling use pyActigraphy. The application prepares the selected scalar activity series, applies the chosen preprocessing, and then calls the corresponding methods. See the <a href="https://ghammad.github.io/pyActigraphy/" target="_blank" rel="noreferrer">pyActigraphy documentation</a>, <a href="https://github.com/ghammad/pyActigraphy" target="_blank" rel="noreferrer">source code</a>, and <a href="https://doi.org/10.1371/journal.pcbi.1009514" target="_blank" rel="noreferrer">package paper</a>.
         </Card>
         <Card title="What is recorded with the analysis">
           Results retain the source file and reader, resolved activity measure and units, epoch duration, selected preprocessing thresholds, start/stop intervals, masks, valid-window decisions, sleep-window coverage, algorithms, metric parameters, application version, and quality-control messages. Missing and excluded epochs remain unavailable rather than being treated as zero activity.
@@ -389,6 +390,13 @@ export default function DocumentationPanel({ onClose }) {
           Uploaded recording files, support files, job data, and temporary processing data are automatically deleted no later than 30 days after upload; temporary files may be deleted sooner after processing. Feedback requires a contact email and may include non-raw technical context such as filenames, selected settings, request IDs, and visible errors. Feedback and its attached context are retained for a maximum of 30 days, then automatically deleted. A minimal notification email may include the submitter email, filename, workflow step, category, and feedback ID, but not the feedback message or detailed diagnostic context. Do not include participant identifiers in filenames or feedback.
         </Card>
       </div>
+    ),
+    citation: (
+      <Card title="How to cite ActiLab">
+        <p>ActiLab. Open-source actigraphy analysis platform [computer software]. Cite the version or Git commit used and access date. <a href={DEFAULT_REPOSITORY_URL}>Source repository</a>.</p>
+        <p>Also cite Hammad et al. (2021). pyActigraphy: Open-source python package for actigraphy data visualization and analysis. PLOS Computational Biology, 17(10), e1009514. <a href="https://doi.org/10.1371/journal.pcbi.1009514">DOI</a>.</p>
+        <p>For raw BIN, GT3X and CWA processing, also acknowledge ActiPy (version 3.6.1; <a href="https://github.com/OxWearables/actipy" target="_blank" rel="noreferrer">software repository</a>). Report the raw reader, activity representation, epoch, non-wear settings and sleep algorithm separately.</p>
+      </Card>
     ),
     terms: (
       <div style={{ display: "grid", gap: 14 }}>

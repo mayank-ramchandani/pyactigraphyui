@@ -1,3 +1,4 @@
+import AnnotatedRecordingPlot from "./AnnotatedRecordingPlot";
 import React, { useMemo, useState } from "react";
 import ActivityMappingPanel, { activityMappingLabel } from "./ActivityMappingPanel";
 import SamplingHarmonizationNotice from "./SamplingHarmonizationNotice";
@@ -191,7 +192,13 @@ export default function PreviewPanel({
       : previewData?.summary || {};
 
   const detectedInputType = previewData?.detected_input_type || "unknown";
-  const points = mode === "light" ? lightPoints : activityPoints;
+  const intervals = previewData?.support_intervals || {};
+  const points = mode === "light" ? lightPoints : activityPoints.map(point => {
+    const t = Date.parse(point.timestamp);
+    const contains = interval => t >= Date.parse(interval.start) && t < Date.parse(interval.stop);
+    return { ...point, masked: (intervals.masking || []).some(contains) ? point.activity : null,
+      diary: (intervals.sleepDiary || []).some(contains) ? point.activity : null };
+  });
   const hasLight = Boolean(previewData?.light_preview_available);
   const meanActivityWave = previewData?.mean_activity_wave || [];
   const timezoneInfo = previewData?.timezone_info || {};
@@ -677,8 +684,8 @@ export default function PreviewPanel({
 
                 {points.length === 0 ? (
                   <div style={{ color: "#64748b" }}>No preview points were returned.</div>
-                ) : (
-                  <div style={{ width: "100%", height: 320 }}>
+                ) : mode !== "light" ? <AnnotatedRecordingPlot preview={previewData} /> : (
+                  <div style={{ width: "100%", height: 320 }}> 
                     <ResponsiveContainer key={previewZoomKey} width="100%" height="100%">
                       <LineChart data={points} margin={{ top: 8, right: 24, left: 8, bottom: 48 }}>
                         <CartesianGrid strokeDasharray="3 3" />
@@ -698,7 +705,7 @@ export default function PreviewPanel({
                           }}
                         />
                         <Tooltip
-                          formatter={(value) => [value, yValueLabel]}
+                          formatter={(value, name) => [value, name === "masked" || name === "diary" ? name : yValueLabel]}
                           labelFormatter={(label) => `Time: ${formatTooltipTimestamp(label)}`}
                         />
                         <Line
@@ -708,6 +715,10 @@ export default function PreviewPanel({
                           strokeWidth={2}
                           isAnimationActive={false}
                         />
+                        {mode !== "light" && <>
+                          <Line dataKey="masked" name="Mask interval" stroke="#dc2626" dot={{r: 2}} connectNulls={false} isAnimationActive={false} />
+                          <Line dataKey="diary" name="Diary sleep window" stroke="#7c3aed" dot={{r: 2}} connectNulls={false} isAnimationActive={false} />
+                        </>}
                         <Brush dataKey="timestamp" height={26} travellerWidth={10} tickFormatter={formatTimestampTick} />
                       </LineChart>
                     </ResponsiveContainer>

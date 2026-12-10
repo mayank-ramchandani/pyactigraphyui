@@ -1,6 +1,6 @@
 # Where ActiLab's automatic processing comes from — by file type
 
-**Applies to the code supplied 5 November 2026.** This is a description of *what the installed code actually does*, not a claim of GGIR compatibility or device-specific validation. In the user interface, “Auto / Recommended source” means *select a sensible available activity channel for the file* — **not** “run the full GGIR pipeline automatically.”
+**Applies to the code supplied 10 December 2026.** This is a description of *what the installed code actually does*, not a claim of GGIR compatibility or device-specific validation. In the user interface, “Auto / Recommended source” means *select a sensible available activity channel for the file* — **not** “run the full GGIR pipeline automatically.”
 
 ## Where the software and method definitions come from
 
@@ -10,9 +10,7 @@ ActiLab does **not** download algorithms dynamically from GGIR or other services
 |---|---|---|
 | Recognize native file / inspect CSV headers | ActiLab file heuristics and GENEActiv header checks | `backend/io_helpers.py`: `infer_reader_type`; `backend/accelerometer_loader.py` |
 | Native counts/activity readers | **pyActigraphy** `pyActigraphy.io.read_raw_*` | `backend/io_helpers.py`: `READERS`, `load_native_file` |
-| GENEActiv `.bin` streaming | **ActiLab's own** page/hex decoder, using GENEActiv metadata and per-axis calibration values stored in the recording | `backend/geneactiv_bin.py`: `read_raw_geneactiv_bin` |
-| ActiGraph `.gt3x` streaming | `pygt3x` parser and optional GT3X-file CalibrationV2; ActiLab reduction, optional `agcounts`-style counts path | `backend/gt3x_loader.py` |
-| Axivity `.cwa` / non-GENEActiv `.bin` conversion | **Oxford accelerometer** CLI `accProcess` (requires Java), then ActiLab imports generated `*timeSeries.csv(.gz)` | `backend/accelerometer_loader.py` |
+| GENEActiv BIN, ActiGraph GT3X, Axivity CWA | Pinned ActiPy 3.6.1 Java decoder, disk-backed NumPy chunks, ActiLab reduction | `backend/actipy_loader.py` |
 | Generic CSV/TXT/Excel/ODS | ActiLab column detection, pandas, explicit mapping override | `backend/io_helpers.py`, `backend/app.py` |
 | CSV raw X/Y/Z | ActiLab pandas resampling, units conversion and short-epoch metric definitions | `backend/tabular_xyz.py` |
 | Optional raw-axis signal filtering | ActiLab streaming, causal SciPy Butterworth filtering (not GGIR) | `backend/raw_signal_processing.py` |
@@ -35,10 +33,10 @@ ActiLab does **not** download algorithms dynamically from GGIR or other services
 
 | Uploaded recording | Identification → reader / transformation → auto activity basis | What is *not* performed automatically |
 |---|---|---|
-| **GENEActiv `.bin`** | Detect GENEActiv-format header → `geneactiv_bin.read_raw_geneactiv_bin` streams pages → header gain/offset calibration and X/Y/Z magnitude → default processed `acc` (20-Hz magnitude low-pass when feasible), epoch aggregation; optional direct ENMO/MAD/PIM/ZCM/TAT. Light and temperature extracted if available. | **No GGIR multi-day gravity auto-calibration** or GGIR-identical non-wear detection; the new native-X/Y/Z 60-minute GGIR-inspired screen is applied to initial QC, and automatic HDCZA/SIB is not available. Header calibration ≠ GGIR auto-calibration. Custom filtering is optional, off by default. |
-| **ActiGraph `.gt3x`** | Identify GT3X → `pygt3x` streaming events → apply supported calibration information from GT3X, reduce X/Y/Z → default processed `acc` / optional ENMO/MAD/PIM/ZCM/TAT or original counts when supported. Uses `agcounts`-compatible conversion where applicable; light extracted only when present. | A GGIR-inspired native X/Y/Z non-wear screen is used for QC but is **not** GGIR-identical. No GGIR-calibration parity; counts and mg metrics have different units. Unsupported event types/calibration should be checked in diagnostics. |
-| **Axivity `.cwa`** | Detect CWA → **Oxford `accProcess`** → `*timeSeries.csv(.gz)` → map its `acc` column to an epoch activity series (or select preexisting supported output column). | Not natively streamable for custom raw filtering in this build. Server-side conversion requires `accProcess`/Java and has an **environment-configurable size gate (default 2 MB)**; convert large recordings locally. AccProcess is **not GGIR**. |
-| **Other `.bin`** (not GENEActiv) | Header recognition fails → attempt Oxford `accProcess` path → epoch-level output | File may be unsupported by Oxford; arbitrary binary files are not guaranteed compatible. |
+| **GENEActiv `.bin`** | Verify header → ActiPy native XYZ → processed acc by default; optional ENMO/MAD/PIM/ZCM/TAT and raw preprocessing. Light and temperature when decoded. | No full GGIR calibration or sleep pipeline; validate changed reader against legacy results. |
+| **ActiGraph `.gt3x`** | ActiPy XYZ → processed acc or raw-derived metrics; 30 Hz original-count path when compatible; dedicated light reader retained. | Count equivalence and calibration require validation. |
+| **Axivity `.cwa`** | ActiPy native XYZ → same preprocessing and epoch metrics as BIN/GT3X. | No old 2 MiB conversion gate; Java, temporary disk, worker memory and epoch limit still apply. |
+| **Other `.bin`** | Rejected if GENEActiv content not recognized. | Arbitrary binary devices are not supported. |
 | **Oxford `*timeSeries.csv` / `.csv.gz`** | Identify `time` + compatible `acc`, `ENMO`, `MAD`, etc. headers → Oxford CSV reader → **prefer existing `acc`** for Auto; map explicit `ENMO`, `MAD`, `PIM`, `ZCM` or `TAT` when columns are present. | No new raw calibration, axes filtering, or reconstruction of absent metrics; source `acc` is not necessarily the same as GGIR ENMO. |
 | **ActiGraph `.agd`** | `.agd` → `pyActigraphy.io.read_raw_agd` → native device activity/counts and original epoch | Does not infer ENMO or MAD from counts. |
 | **Actigraph `.atr`** | `.atr` or recognizable ATR delimited export → `pyActigraphy.io.read_raw_atr` → device's standard activity; optional reader-native `PIM`/`ZCM`/`TAT` modes | Reader-native count modes are not raw-XYZ reconstruction. |
@@ -76,3 +74,5 @@ For ZCM and TAT on native raw files, Auto threshold means a recording-specific a
 - Maczák et al. 2021, [doi:10.1371/journal.pone.0261718](https://doi.org/10.1371/journal.pone.0261718)
 
 For reproducibility, also archive the actual source file checksum, effective metadata JSON, selected mapping/epoch, runtime package versions, study timezone and any analysis configuration. The references document underlying concepts; they do **not** validate numerical equivalence between ActiLab and GGIR.
+
+Raw non-wear defaults to the Van Hees implementation; Choi/Troiano require confirmed original activity counts. See [December update](DECEMBER_UPDATE_STATUS.md) for implementation details and limitations.

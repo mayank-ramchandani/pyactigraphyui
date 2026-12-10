@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .io_helpers import build_baseraw_from_dataframe, _coerce_localized_numeric
-from .nonwear import TriaxialNonwear
+from .nonwear import VanHeesNonwear
 from .activity_mapping import attach_mapping_metadata, mapping_metadata
 
 
@@ -70,7 +70,7 @@ def load_xyz_as_baseraw(dataframe: pd.DataFrame, mapping: dict, *, name: str, ep
         raise ValueError("Cannot estimate sample rate from the XYZ timestamps.")
     if sample_seconds > period:
         raise ValueError(f"XYZ sample spacing ({sample_seconds:g}s) exceeds chosen {period}s epoch; choose an appropriate epoch length.")
-    nonwear_screen = TriaxialNonwear()
+    nonwear_screen = VanHeesNonwear()
     # CSV XYZ is capped at 5M samples; use bounded batches for consistency.
     for start in range(0, len(frame), 100_000):
         chunk = frame.iloc[start:start+100_000]

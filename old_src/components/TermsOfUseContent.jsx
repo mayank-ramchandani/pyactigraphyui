@@ -26,6 +26,10 @@ export default function TermsOfUseContent({ compact = false }) {
         Upload only data that you are authorized to process. Follow the consent, research-ethics, privacy, data-sharing, and security requirements that apply to your organization and project. Remove direct identifiers from recordings, filenames, diaries, support files, free-text feedback, and exported configurations before upload.
       </TermSection>
 
+      <TermSection title="European and international data protection">
+        Uploading personal data is processing even when files are deleted immediately. Pseudonymized health recordings may remain personal data under GDPR. Before uploading, obtain institutional authorization and confirm lawful basis, special-category conditions, processor agreements, security, retention and international transfer safeguards where applicable. Do not upload personal data if these requirements cannot be met; use local processing instead. Users are responsible for their own compliance. To the extent permitted by law, ActiLab does not accept liability for users’ unauthorized uploads or failure to comply with applicable privacy requirements. Nothing here excludes statutory obligations of the service operator. Canada’s EU adequacy finding is limited to qualifying commercial organizations; confirm actual hosting, subprocessors, transfer safeguards and retention with the operator. Session JSON exports can contain unencrypted diaries and support files; store them securely. This is not a certification of GDPR compliance.
+      </TermSection>
+
       <TermSection title="Temporary processing">
         Uploaded recording files, support files, job data, and temporary processing data are retained only as needed to operate the service and are automatically deleted no later than 30 days after upload. Some temporary files may be deleted sooner after processing or when a job completes. Download any outputs that you need to retain.
       </TermSection>

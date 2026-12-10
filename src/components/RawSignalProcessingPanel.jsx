@@ -58,12 +58,12 @@ export default function RawSignalProcessingPanel({
       <label className={`raw-signal-enable${available ? "" : " raw-signal-disabled"}`}>
         <input type="checkbox" disabled={!available} checked={enabled} onChange={(event) => patch({ enabled: event.target.checked })} />
         <span>Enable custom raw acceleration preprocessing</span>
-        <InfoBubble text="Only original high-frequency X/Y/Z acceleration recordings are eligible: native ActiGraph .gt3x or GENEActiv .bin or Axivity .cwa. This option is unavailable for CSV, device counts, spreadsheets or other preprocessed/epoch-level files. A .bin must contain GENEActiv data; the server checks its content. With the setting off, existing ActiLab processing is unchanged." />
+        <InfoBubble text="Only original high-frequency X/Y/Z acceleration recordings are eligible: native ActiGraph (.gt3x), GENEActiv (.bin), or Axivity (.cwa). This option is unavailable for CSV, device counts, spreadsheets or other preprocessed/epoch-level files. A .bin must contain GENEActiv data; the server checks its content. With the setting off, existing ActiLab processing is unchanged." />
       </label>
       {!available && <p className="raw-signal-unavailable" role="status">
-        {availabilityMessage || "Only raw .gt3x and GENEActiv .bin and Axivity .cwa recordings support custom preprocessing."}
+        {availabilityMessage || "Only native ActiGraph (.gt3x), GENEActiv (.bin), and Axivity (.cwa) recordings support custom preprocessing."}
         {unsupportedNames.length > 0 && <span className="raw-signal-unsupported-files"> Unsupported: {unsupportedNames.join(", ")}</span>}
-        <InfoBubble text="Filtering, vector magnitude and gravity normalization require the original high-frequency X/Y/Z samples, not values already aggregated into activity epochs. This feature is only implemented for native .gt3x and GENEActiv .bin and Axivity .cwa files. Existing activity analysis remains available without custom processing." />
+        <InfoBubble text="Filtering, vector magnitude and gravity normalization require the original high-frequency X/Y/Z samples, not values already aggregated into activity epochs. This feature is only implemented for native ActiGraph (.gt3x), GENEActiv (.bin), and Axivity (.cwa) files. Existing activity analysis remains available without custom processing." />
       </p>}
       {enabled && <>
         <div className="raw-signal-grid">
@@ -117,7 +117,7 @@ export default function RawSignalProcessingPanel({
         {incompatibleOriginal && <p className="raw-signal-warning">Custom raw processing cannot be combined with device counts/source activity. Change the Step 3 activity metric to a raw-derived metric.</p>}
         <p className="raw-signal-footnote">Filtering uses a forward-only, stateful Butterworth filter that resets at recording gaps; it does not interpolate missing time. Filter parameters are validated against each file’s native sampling rate. Filtering, especially after magnitude calculation, may change signal sign and downstream metric interpretations. This is an exploratory processing option, not a validation of sleep-algorithm inputs. See <a href={PAPER_URL} target="_blank" rel="noreferrer">Maczák et al. (2021)</a>.</p>
       </>}
-      {available && !enabled && <p className="raw-signal-footnote">Optional advanced controls are off. Choose a metric in Step 3 to use its established processing path. Custom filtering requires native raw X/Y/Z files (currently supported: GT3X and GENEActiv BIN).</p>}
+      {available && !enabled && <p className="raw-signal-footnote">Optional advanced controls are off. Choose a metric in Step 3 to use its established processing path. Custom filtering requires native raw X/Y/Z recordings: ActiGraph (.gt3x), GENEActiv (.bin), or Axivity (.cwa).</p>}
     </section>
   );
 }

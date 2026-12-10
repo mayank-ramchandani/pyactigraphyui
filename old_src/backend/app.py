@@ -408,7 +408,8 @@ def version():
             "background_preview_analysis_jobs": True,
             "strict_preview_json": True,
             "resilient_background_job_polling": True,
-            "bin_cwa_accelerometer": True,
+            "bin_cwa_accelerometer": False,
+            "actipy_native_disk_backed": True,
             "saved_runs_frontend_supabase": True,
             "structured_diagnostics": True,
             "json_safe_metric_results": True,
@@ -549,7 +550,8 @@ async def export_feedback(request: Request, format: str = "csv"):
 
 
 def _write_upload_to_temp(upload: UploadFile):
-    suffix = Path(upload.filename or "upload").suffix.lower()
+    name = (upload.filename or "upload").lower()
+    suffix = next((ext for ext in (".cwa.gz", ".bin.gz", ".csv.gz", ".txt.gz") if name.endswith(ext)), Path(name).suffix)
     bytes_written = 0
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         while True:
@@ -787,7 +789,7 @@ def _build_processing_provenance(
         "original": "the source/device epoch-level activity series was used as supplied",
     }
     source = str(mapping_details.get("source") or "")
-    raw_generated = source in {"pygt3x_streaming_raw_axes", "direct_geneactiv_streaming_acc"}
+    raw_generated = source in {"pygt3x_streaming_raw_axes", "direct_geneactiv_streaming_acc", "actipy_raw_axes"}
     definition = (
         definitions.get(mapping, definitions["original"])
         if raw_generated or mapping in {"accelerometer", "original"}
@@ -877,7 +879,8 @@ def _load_native_supported_file(
                 epoch_seconds=int((activity_signal_settings or {}).get("epoch_seconds", 30)),
                 activity_mapping=requested_mapping, signal_settings=activity_signal_settings,
             )
-            return raw, "tabular_raw_xyz"
+            from .nonwear import select_nonwear
+            return select_nonwear(raw, activity_signal_settings, raw_mapping_metadata(raw)), "tabular_raw_xyz"
         if mapping.get("timestamp_col"):
             dataframe = load_custom_tabular(
                 file_path=file_path,
@@ -920,7 +923,10 @@ def _load_native_supported_file(
             "detected_mapping": mapping,
             "activity_mapping": mapping_details,
         }
-        return attach_mapping_metadata(raw, mapping_details), "tabular_mapped"
+        from .nonwear import select_nonwear
+        raw = attach_mapping_metadata(raw, mapping_details)
+        if str(purpose).lower() != "light": raw = select_nonwear(raw, activity_signal_settings, mapping_details)
+        return raw, "tabular_mapped"
 
     raw = load_native_file(
         file_path,
@@ -929,6 +935,9 @@ def _load_native_supported_file(
         purpose=purpose,
         activity_signal_settings=activity_signal_settings,
     )
+    if str(purpose).lower() != "light":
+        from .nonwear import select_nonwear
+        raw = select_nonwear(raw, activity_signal_settings, raw_mapping_metadata(raw))
     return raw, reader_type
 
 
@@ -986,24 +995,10 @@ def convert_accelerometer_lite(
         signal_settings = _clean_activity_signal_settings(activitySignalSettings, requested_mapping)
         suffix = Path(file.filename or tmp_path).suffix.lower()
 
-        if suffix in (".bin", ".cwa"):
-            payload = convert_bin_lightweight_summary(
-                tmp_path,
-                epoch_period=epochPeriod,
-                java_heap_mb=javaHeapMb or None,
-                activity_mapping=requested_mapping,
-                activity_signal_settings=signal_settings,
-            )
-            mode = "server_side_raw_bin_conversion"
-        elif suffix == ".gt3x":
-            payload = summarize_gt3x_file(
-                tmp_path,
-                epoch_period=epochPeriod,
-                activity_mode=DEFAULT_GT3X_ACTIVITY_MODE,
-                activity_mapping=requested_mapping,
-                activity_signal_settings=signal_settings,
-            )
-            mode = "server_side_gt3x_pygt3x"
+        if str(file.filename or tmp_path).lower().endswith((".bin", ".cwa", ".gt3x", ".bin.gz", ".cwa.gz")):
+            raw, detected = _load_native_supported_file(tmp_path,activity_mapping=requested_mapping,activity_signal_settings={**signal_settings,"epoch_seconds":epochPeriod})
+            payload = {"summary":raw_recording_summary(raw),"activity_mapping":raw_mapping_metadata(raw),"detected_input_type":detected}
+            mode = "actipy_disk_backed"
         else:
             payload = summarize_uploaded_accelerometer_csv(tmp_path, epoch_period=epochPeriod, activity_mapping=requested_mapping)
             mode = "uploaded_accelerometer_timeseries_csv"
@@ -1012,7 +1007,7 @@ def convert_accelerometer_lite(
             content={
                 "ok": True,
                 "mode": mode,
-                "max_server_side_bin_mb": MAX_SERVER_SIDE_BIN_MB,
+                "actipy_max_file_mb": float(os.getenv("ACTILAB_ACTIPY_MAX_FILE_MB", "0")),
                 **payload,
             }
         )
@@ -1078,6 +1073,7 @@ def preview_basic(
     maskingFiles: Optional[List[UploadFile]] = File(None),
     sleepDiaryFiles: Optional[List[UploadFile]] = File(None),
     startStopFiles: Optional[List[UploadFile]] = File(None),
+    supportFileSettings: str = Form("{}"),
 ):
     temp_paths: List[str] = []
     try:
@@ -1120,6 +1116,15 @@ def preview_basic(
                 raise ValueError("Joined participant preview requires all selected files to use the same detected input type.")
             raw, participant_join = _concatenate_raw_recordings(raw_items, source_names)
 
+        support_paths = []
+        for uploads in (maskingFiles, sleepDiaryFiles, startStopFiles):
+            paths = []
+            for upload in _upload_file_list(uploads):
+                path = _write_upload_to_temp(upload)
+                temp_paths.append(path)
+                paths.append(path)
+            support_paths.append(paths)
+        support_summary = _apply_support_file_logic(raw, masking_paths=support_paths[0], diary_paths=support_paths[1], start_stop_paths=support_paths[2], support_settings=json.loads(supportFileSettings) if isinstance(supportFileSettings, str) else {}, source_filename=source_names[0] if len(source_names)==1 else None)
         mapping_details = raw_mapping_metadata(raw)
         preview = build_native_preview(
             raw=raw,
@@ -1131,6 +1136,8 @@ def preview_basic(
             status_code=200,
             content={
                 **preview,
+                "support_summary": support_summary,
+                "support_intervals": _plot_support_intervals(raw, supportFileSettings),
                 "detected_input_type": reader_type,
                 "native_reader_used": reader_type != "tabular_mapped",
                 "activity_mapping": mapping_details,
@@ -1987,7 +1994,7 @@ def _normalize_start_stop_pair(start, stop):
     return start_ts, stop_ts
 
 
-def _extract_sleep_windows_from_table(df, source_filename=None):
+def _extract_sleep_windows_from_table(df, source_filename=None, all_states=False):
     import pandas as pd
 
     windows = []
@@ -2018,7 +2025,7 @@ def _extract_sleep_windows_from_table(df, source_filename=None):
     for _, row in df.iterrows():
         raw_state = str(row[state_col]).strip() if state_col else "NIGHT"
         state = raw_state.lower()
-        if state_col:
+        if state_col and not all_states:
             if any(term in state for term in excluded_terms):
                 continue
             if not any(term in state for term in night_like_terms):
@@ -2042,7 +2049,7 @@ def _read_sleep_diary_table(file_path: str, source_filename=None):
     # pyActigraphy sleep diaries often include a small preamble before the table;
     # try normal parsing first, then retry with skipped header rows.
     df = _read_support_table(file_path)
-    if df is not None and _extract_sleep_windows_from_table(df, source_filename=source_filename):
+    if df is not None and _extract_sleep_windows_from_table(df, source_filename=source_filename, all_states=True):
         return df
 
     try:
@@ -2050,12 +2057,12 @@ def _read_sleep_diary_table(file_path: str, source_filename=None):
         for skiprows in range(1, 6):
             try:
                 candidate = pd.read_csv(file_path, skiprows=skiprows)
-                if _extract_sleep_windows_from_table(candidate, source_filename=source_filename):
+                if _extract_sleep_windows_from_table(candidate, source_filename=source_filename, all_states=True):
                     return candidate
             except Exception:
                 try:
                     candidate = pd.read_csv(file_path, sep=None, engine="python", skiprows=skiprows)
-                    if _extract_sleep_windows_from_table(candidate, source_filename=source_filename):
+                    if _extract_sleep_windows_from_table(candidate, source_filename=source_filename, all_states=True):
                         return candidate
                 except Exception:
                     pass
@@ -2168,6 +2175,7 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
 
     # 3) Load diary metadata last so downstream sleep summaries can use the cleaned/truncated signal.
     sleep_windows = []
+    diary_intervals = []
     if diary_settings.get("apply", True):
         for interval in diary_settings.get("manualIntervals", []) or []:
             if not _interval_applies_to_source(interval, source_filename):
@@ -2177,7 +2185,8 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
                 if start is None or stop is None or stop <= start:
                     continue
                 state = str(interval.get("state") or "NIGHT")
-                if state.lower() not in ("nap", "nowear", "no wear", "nonwear", "active"):
+                diary_intervals.append({"start": start.isoformat(), "stop": stop.isoformat(), "state": state, "source": "manual_sleep_diary"})
+                if any(term in state.lower() for term in ("night", "sleep", "bed", "main")) and not any(term in state.lower() for term in ("nap", "nowear", "no wear", "nonwear", "active")):
                     sleep_windows.append({
                         "start": start.isoformat(),
                         "stop": stop.isoformat(),
@@ -2192,6 +2201,7 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
         df = _read_sleep_diary_table(path, source_filename=source_filename)
         if df is not None:
             summary["sleep_diary_rows_loaded"] += int(len(df))
+            diary_intervals.extend(_extract_sleep_windows_from_table(df, source_filename=source_filename, all_states=True))
             windows = _extract_sleep_windows_from_table(df, source_filename=source_filename)
             sleep_windows.extend(windows)
             summary["sleep_windows_loaded"] += int(len(windows))
@@ -2214,6 +2224,7 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
     # and sleep efficiency consistently across all scoring algorithms.
     try:
         raw._ui_sleep_windows = sleep_windows
+        raw._ui_diary_intervals = diary_intervals
     except Exception:
         pass
 
@@ -2222,6 +2233,15 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
 
     return summary
 
+
+
+def _plot_support_intervals(raw, settings=None):
+    if isinstance(settings, str): settings = _json_or_empty(settings)
+    settings = settings if isinstance(settings, dict) else {}
+    return {"masking": getattr(raw, "_ui_mask_intervals", []) or [],
+            "sleepDiary": getattr(raw, "_ui_diary_intervals", []) or [],
+            "startStop": getattr(raw, "_ui_start_stop_intervals", []) or [],
+            "nonwear": (getattr(raw, "_ui_nonwear_intervals", []) or []) if (settings.get("masking") or {}).get("respectNonwear", True) else []}
 
 
 def _estimate_analysis_stage_total(metric_requests, family_requests, analysis_scope):
@@ -2797,6 +2817,9 @@ def _concatenate_raw_recordings(raw_items: List[Any], source_names: List[str]) -
         with contextlib.suppress(Exception):
             first.mask = combined_mask
 
+    summaries = [getattr(raw, "_ui_nonwear_summary", None) or {} for raw in raw_items]
+    first._ui_nonwear_intervals = [interval for raw in raw_items for interval in (getattr(raw, "_ui_nonwear_intervals", []) or [])]
+    first._ui_nonwear_summary = {**summaries[0], "windows_checked": sum(int(x.get("windows_checked") or 0) for x in summaries), "nonwear_intervals": first._ui_nonwear_intervals, "source_summaries": [{k:v for k,v in x.items() if k != "nonwear_intervals"} for x in summaries]}
     participant_join = {
         "joined": True,
         "source_files": source_names,
@@ -2994,6 +3017,8 @@ def analyze_basic(
             update_current_stage(summary=support_file_summary)
             session.recording["after_support_files"] = raw_recording_summary(raw).get("data", {})
 
+        annotated_preview = build_native_preview(raw, activity_channel=activityChannel, resample_freq="1min")
+        annotated_preview["support_intervals"] = _plot_support_intervals(raw, analysis_config.get("supportFileSettings", {}))
         with session.stage("preprocessing.missingness_nonwear_valid_days", category="preprocessing"):
             raw, data_quality = apply_data_quality_control(
                 raw,
@@ -3103,6 +3128,7 @@ def analyze_basic(
             csv_separator=csvSeparator, results=results,
         )
         response_content = {
+            "annotated_preview": annotated_preview,
             "release_tables": release_tables,
             "effective_methods": release_methods,
             "results": results,
@@ -3171,9 +3197,16 @@ def _background_preview_worker(primary_spec: dict, additional_specs: List[dict],
     primary_uploads, primary_opened = _uploads_from_job_specs([primary_spec])
     additional_uploads, additional_opened = _uploads_from_job_specs(additional_specs)
     opened = primary_opened + additional_opened
+    support = {}
+    for key in ("maskingFiles", "sleepDiaryFiles", "startStopFiles"):
+        uploads, handles = _uploads_from_job_specs(options.get(key, []))
+        support[key] = uploads or None
+        opened.extend(handles)
     try:
         response = preview_basic(
             file=primary_uploads[0],
+            **support,
+            supportFileSettings=options.get("supportFileSettings", "{}"),
             additionalFiles=additional_uploads or None,
             activityChannel=options.get("activityChannel", "VM"),
             activityMapping=options.get("activityMapping", "auto"),
@@ -3460,6 +3493,10 @@ def start_background_preview_basic(
     resampleFreq: str = Form("1min"),
     csvMapping: str = Form("{}"),
     csvSeparator: str = Form(","),
+    maskingFiles: Optional[List[UploadFile]] = File(None),
+    sleepDiaryFiles: Optional[List[UploadFile]] = File(None),
+    startStopFiles: Optional[List[UploadFile]] = File(None),
+    supportFileSettings: str = Form("{}"),
     jobId: Optional[str] = Form(None),
 ):
     created_job_id = None
@@ -3483,6 +3520,9 @@ def start_background_preview_basic(
             "csvMapping": csvMapping,
             "csvSeparator": csvSeparator,
         }
+        options["supportFileSettings"] = supportFileSettings
+        for key, uploads in (("maskingFiles", maskingFiles), ("sleepDiaryFiles", sleepDiaryFiles), ("startStopFiles", startStopFiles)):
+            options[key] = [_write_upload_to_job(upload, directory, f"{key}-{i}") for i, upload in enumerate(_upload_file_list(uploads))]
         submit_job(
             created_job_id,
             lambda: _background_preview_worker(primary_spec, additional_specs, options),

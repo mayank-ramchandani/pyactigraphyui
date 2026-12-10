@@ -352,44 +352,23 @@ def load_native_file(
     requested_mapping = normalize_activity_mapping(activity_mapping)
     epoch_seconds = int((activity_signal_settings or {}).get("epoch_seconds", 30))
 
-    # The exported/converted .cwa path contains epoch-level data, not a raw
-    # calibrated X/Y/Z stream available to this loader. Never silently ignore
-    # custom filtering or pretend that processed epochs are raw samples.
     from .raw_signal_processing import normalize_raw_signal_settings
     raw_config = normalize_raw_signal_settings((activity_signal_settings or {}).get("raw_signal", (activity_signal_settings or {}).get("rawSignal")))
-    if raw_config["enabled"] and reader_type not in {"geneactiv_bin_accelerometer", "gt3x"}:
-        raise ValueError(
-            "Custom filtering, magnitude and gravity normalization require native raw X/Y/Z samples. "
-            "At present these settings are implemented for .gt3x and GENEActiv .bin. "
-            "Disable custom raw preprocessing to use this file's available activity/epoch data."
-        )
-
+    native_raw = reader_type in {"geneactiv_bin_accelerometer", "gt3x"} or (reader_type == "raw_accelerometer_needs_conversion" and str(file_path).lower().endswith((".cwa", ".cwa.gz")))
+    if raw_config["enabled"] and not native_raw:
+        raise ValueError("Custom preprocessing requires native XYZ: .gt3x, GENEActiv .bin or Axivity .cwa.")
+    if native_raw:
+        from .actipy_loader import load_raw_device
+        # GT3X light-only packets are decoded by the existing specialized reader.
+        if reader_type == "gt3x" and str(purpose).lower() == "light":
+            return load_gt3x_light_as_raw(file_path, epoch_period=epoch_seconds)
+        return load_raw_device(file_path, epoch_seconds, requested_mapping, activity_signal_settings)
     if reader_type == "raw_accelerometer_needs_conversion":
-        return load_accelerometer_as_baseraw(
-            file_path, epoch_period=epoch_seconds, activity_mapping=requested_mapping
-        )
-
-    if reader_type == "geneactiv_bin_accelerometer":
-        return read_raw_geneactiv_bin(
-            file_path,
-            resample_freq=f"{epoch_seconds}s",
-            activity_mapping=requested_mapping,
-            activity_signal_settings=activity_signal_settings,
-        )
+        raise ValueError("Unsupported raw device; expected an ActiPy-compatible CWA, GT3X or GENEActiv BIN.")
 
     if reader_type == "accelerometer_timeseries_csv":
         return load_accelerometer_csv_as_baseraw(
             file_path, epoch_period=epoch_seconds, activity_mapping=requested_mapping
-        )
-
-    if reader_type == "gt3x":
-        if str(purpose or "activity").strip().lower() == "light":
-            return load_gt3x_light_as_raw(file_path, epoch_period=epoch_seconds)
-        return load_gt3x_as_baseraw(
-            file_path,
-            epoch_period=epoch_seconds,
-            activity_mapping=requested_mapping,
-            activity_signal_settings=activity_signal_settings,
         )
 
     if reader_type == "atr":

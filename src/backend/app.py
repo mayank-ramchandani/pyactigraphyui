@@ -864,7 +864,7 @@ def _load_native_supported_file(
 
     if reader_type == "tabular":
         if (activity_signal_settings or {}).get("raw_signal", (activity_signal_settings or {}).get("rawSignal", {})).get("enabled"):
-            raise ValueError("Custom raw acceleration filtering requires an original X/Y/Z recording (.gt3x or GENEActiv .bin), not an already-aggregated CSV or spreadsheet.")
+            raise ValueError("Custom raw acceleration filtering requires an original X/Y/Z recording (ActiGraph .gt3x, GENEActiv .bin, or Axivity .cwa), not an already-aggregated CSV or spreadsheet.")
         requested_mapping = normalize_activity_mapping(activity_mapping)
         mapping = _clean_csv_mapping(csv_mapping)
         require_activity = str(purpose or "activity").strip().lower() != "light"

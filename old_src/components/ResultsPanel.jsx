@@ -1,3 +1,4 @@
+import AnnotatedRecordingPlot from "./AnnotatedRecordingPlot";
 import React, { useState } from "react";
 import {
   getAlgorithmDefinition,
@@ -429,6 +430,7 @@ export default function ResultsPanel({
     successfulBatchResults.flatMap((item) => Object.keys(item.results || {}))
   )).filter((key) => !["analysis_windows", "sleep_window_details", "sleep_window_coverage"].includes(key));
   const displayBatchMetricKeys = batchMetricKeys.slice(0, 5);
+  const batchLightKeys = Array.from(new Set(successfulBatchResults.flatMap(item=>Object.entries(item.lightResults||{}).filter(([,v])=>v?.result?.kind==="scalar").map(([k])=>k))));
   const analysisWindows = Array.isArray(summaryResults?.analysis_windows) ? summaryResults.analysis_windows : [];
   const sleepWindowDetails = Array.isArray(summaryResults?.sleep_window_details) ? summaryResults.sleep_window_details : [];
   const activeAlgorithm = selectedAlgorithm
@@ -668,6 +670,7 @@ export default function ResultsPanel({
                         <InfoBubble text={metricInfoText(metricRegistry, key)} />
                       </th>
                     ))}
+                    {batchLightKeys.map(key=><th key={`light-${key}`} style={{textAlign:"right",padding:8}}>Light: {LIGHT_METRIC_DEFINITIONS[key]?.label || key}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -685,6 +688,7 @@ export default function ResultsPanel({
                           {isCompletedStatus(item.status) ? formatResultValue(item.results?.[key], getMetricResultSchema(metricRegistry, key)) : "—"}
                         </td>
                       ))}
+                      {batchLightKeys.map(key=><td key={`light-${key}`} style={{textAlign:"right",padding:8}}>{item.lightResults?.[key]?.result?.kind==="scalar"?formatLightValue(item.lightResults[key].result.value):"—"}</td>)}
                     </tr>
                   ))}
                 </tbody>
@@ -717,6 +721,7 @@ export default function ResultsPanel({
                         Activity mapping used: <strong>{(item.activityMapping?.custom_raw_processing ? `${item.activityMapping.label || "Custom-processed activity"} (${item.activityMapping.units || "units unavailable"})` : activityMappingLabel(item.activityMapping?.resolved || item.activityMapping?.requested || activityMapping))}</strong>
                         {item.activityMapping?.source ? ` · Source: ${item.activityMapping.source}` : ""}
                       </div>
+                      <AnnotatedRecordingPlot preview={item.annotatedPreview} />
                       <ProcessingProvenanceCard provenance={item.processingProvenance} />
                       <SamplingHarmonizationNotice harmonization={item.participantJoin?.sampling_harmonization} />
                       <div style={{ border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#f8fafc", marginBottom: 12, maxHeight: 460, overflowY: "auto" }}>

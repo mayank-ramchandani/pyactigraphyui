@@ -1,3 +1,4 @@
+import { alignedBands, intervalColor } from "./AnnotatedRecordingPlot";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   LineChart,
@@ -176,7 +177,8 @@ export default function SupportFilesStep({
   const plotPoints = selectedPreviewData?.full_recording_preview || [];
   const bounds = useMemo(() => getPreviewBounds(selectedPreviewData), [selectedPreviewData]);
   const hasPlot = plotPoints.length > 0;
-  const visiblePlotIntervals = (mergedSettings.manualIntervals || []).filter((interval) => intervalAppliesToSelectedFile(interval, selectedFileId));
+  const visiblePlotIntervals = mergedSettings.apply === false ? [] : (mergedSettings.manualIntervals || []).filter((interval) => intervalAppliesToSelectedFile(interval, selectedFileId));
+  const plotAnnotations = alignedBands(plotPoints, {...(selectedPreviewData?.support_intervals || {}), [type]: [...(selectedPreviewData?.support_intervals?.[type] || []).filter(x=>!String(x.source||'').startsWith('manual')), ...visiblePlotIntervals]});
 
   const updateSettings = (patch) => {
     onSettingsChange({ ...mergedSettings, ...patch });
@@ -281,6 +283,7 @@ export default function SupportFilesStep({
         </div>
       </label>
 
+      {type === "sleepDiary" && <div style={{fontSize:13,marginTop:8}}><button type="button" onClick={()=>{const url=URL.createObjectURL(new Blob(["TYPE,START,STOP\nNIGHT,2026-12-01 23:00:00,2026-12-02 07:00:00\nNAP,2026-12-02 13:00:00,2026-12-02 13:30:00\nNOWEAR,2026-12-02 15:00:00,2026-12-02 15:20:00\nACTIVE,2026-12-02 17:00:00,2026-12-02 18:00:00\n"],{type:"text/csv"}));const a=document.createElement("a");a.href=url;a.download="ActiLab_sample_sleep_diary.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Download sample sleep diary</button> · Replace these synthetic dates with your recording dates.</div>}
       {options.length > 0 && (
         <div style={{ marginTop: 16, border: "1px solid #e2e8f0", borderRadius: 16, padding: 16, background: "#f8fafc", display: "grid", gap: 10 }}>
           <div style={{ fontWeight: 700 }}>Options</div>
@@ -351,8 +354,8 @@ export default function SupportFilesStep({
                   <XAxis dataKey="timestamp" minTickGap={40} tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  {visiblePlotIntervals.map((interval, idx) => (
-                    <ReferenceArea key={`interval-${idx}`} x1={axisValue(interval.start)} x2={axisValue(interval.stop)} ifOverflow="extendDomain" />
+                  {plotAnnotations.map((interval, idx) => (
+                    <ReferenceArea key={`interval-${idx}`} x1={interval.x1} x2={interval.x2} fill={interval.color} fillOpacity={0.2} label={interval.label} ifOverflow="hidden" />
                   ))}
                   {draft.start && draft.stop && (
                     <ReferenceArea x1={axisValue(draft.start)} x2={axisValue(draft.stop)} ifOverflow="extendDomain" />

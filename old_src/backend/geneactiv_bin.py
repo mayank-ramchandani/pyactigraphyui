@@ -574,7 +574,9 @@ class GeneActivRaw:
 
 def looks_like_geneactiv_bin(file_path: str) -> bool:
     try:
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        import gzip
+        opener = gzip.open if str(file_path).lower().endswith(".gz") else open
+        with opener(file_path, "rt", encoding="utf-8", errors="ignore") as f:
             head = f.read(4000).lower()
     except Exception:
         return False

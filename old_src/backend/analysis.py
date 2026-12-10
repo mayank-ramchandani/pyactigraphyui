@@ -1060,7 +1060,7 @@ def _detect_rest_windows_with_pyactigraphy(raw, sleep_window_settings=None):
     if not enabled:
         return [], {"source": "none", "method": None, "estimated": False, "notes": ["No-diary rest-window estimation disabled."]}
 
-    method_preference = settings.get("method") or "crespo_aot"
+    method_preference = settings.get("method") or "roenneberg_aot"
     min_hours = float(settings.get("minRestWindowHours", 3) or 3)
     max_hours = float(settings.get("maxRestWindowHours", 14) or 14)
     notes = []
