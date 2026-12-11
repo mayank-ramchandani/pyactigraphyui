@@ -864,6 +864,7 @@ export default function MetricsPanel({
                 title="Activity plot interval selector"
                 description="Use the activity trace to choose exact date/time intervals for physical activity and sleep-window analysis. These same absolute intervals are sent to every selected file."
                 plotPoints={activityPlotPoints}
+                supportIntervals={previewData?.support_intervals}
                 valueKey="activity"
                 valueLabel="Activity"
                 lineName="Activity"

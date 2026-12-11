@@ -138,7 +138,7 @@ def normalize_activity_signal_settings(value: Any, activity_mapping: Any = "auto
     if raw_signal["enabled"] and mapping == "enmo" and raw_signal["normalization"] != "positive_deviation":
         raise ValueError("ENMO requires positive (magnitude − 1 g) normalization. Select that normalization or use processed acceleration for another custom signal.")
     nonwear_method = str(payload.get("nonwearMethod", payload.get("nonwear_method", "van_hees"))).lower()
-    if nonwear_method not in {"van_hees", "choi", "troiano", "none"}:
+    if nonwear_method not in {"van_hees", "actipy_inspired", "choi", "troiano", "none"}:
         raise ValueError("Unknown non-wear method.")
     return {
         "nonwear_method": nonwear_method,

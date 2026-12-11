@@ -1,15 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceArea,
-  Brush,
-} from "recharts";
+import { RecordingTimeline } from "./AnnotatedRecordingPlot";
 
 function toLocalDatetimeValue(value) {
   if (!value) return "";
@@ -58,15 +48,11 @@ function intervalInBounds(start, stop, bounds) {
   return true;
 }
 
-function axisValue(value) {
-  if (!value) return value;
-  return String(value).replace("T", " ").replace("Z", "");
-}
-
 export default function InteractiveIntervalSelector({
   title = "Interactive interval selection",
   description = "Use the plot, zoom control, or calendar fields to select start and stop times.",
   plotPoints = [],
+  supportIntervals = {},
   valueKey = "activity",
   valueLabel = "Activity",
   lineName = "Activity",
@@ -217,23 +203,8 @@ export default function InteractiveIntervalSelector({
       {hasPlot ? (
         <>
           <div style={{ color: "#64748b", fontSize: 13, lineHeight: 1.5, marginBottom: 8 }}>{plotHelp}</div>
-          <div style={{ height: 330, border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#f8fafc", marginBottom: 16 }}>
-            <ResponsiveContainer key={plotZoomKey} width="100%" height="100%">
-              <LineChart data={plotPoints} onClick={applyPlotClick} margin={{ top: 10, right: 20, left: 5, bottom: 42 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="timestamp" minTickGap={40} tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} label={{ value: valueLabel, angle: -90, position: "insideLeft", fontSize: 11 }} />
-                <Tooltip />
-                {rows.map((interval, idx) => (
-                  <ReferenceArea key={`interval-${idx}`} x1={axisValue(interval.start)} x2={axisValue(interval.stop)} ifOverflow="extendDomain" />
-                ))}
-                {draft.start && draft.stop && (
-                  <ReferenceArea x1={axisValue(draft.start)} x2={axisValue(draft.stop)} ifOverflow="extendDomain" />
-                )}
-                <Line name={lineName} type="monotone" dataKey={valueKey} dot={false} strokeWidth={1.5} isAnimationActive={false} />
-                <Brush dataKey="timestamp" height={26} travellerWidth={10} />
-              </LineChart>
-            </ResponsiveContainer>
+          <div style={{ border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#f8fafc", marginBottom: 16 }}>
+            <RecordingTimeline key={plotZoomKey} plotPoints={plotPoints} intervals={{...supportIntervals, analysis:rows, draft:draft.start && draft.stop ? [{...draft,source:"pending selection"}] : []}} valueKey={valueKey} valueLabel={valueLabel} onClick={applyPlotClick} showReset={false}/>
           </div>
         </>
       ) : (

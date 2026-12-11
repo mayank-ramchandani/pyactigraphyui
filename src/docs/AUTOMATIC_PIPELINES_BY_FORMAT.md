@@ -75,4 +75,4 @@ For ZCM and TAT on native raw files, Auto threshold means a recording-specific a
 
 For reproducibility, also archive the actual source file checksum, effective metadata JSON, selected mapping/epoch, runtime package versions, study timezone and any analysis configuration. The references document underlying concepts; they do **not** validate numerical equivalence between ActiLab and GGIR.
 
-Raw non-wear defaults to the Van Hees implementation; Choi/Troiano require confirmed original activity counts. See [December update](DECEMBER_UPDATE_STATUS.md) for implementation details and limitations.
+Raw non-wear defaults to the Van Hees implementation; ActiPy-inspired is an optional streaming raw XYZ detector (10 s, 15 mg all axes, 90 min minimum); Choi/Troiano require confirmed original activity counts. See [December update](DECEMBER_UPDATE_STATUS.md) for implementation details and limitations.

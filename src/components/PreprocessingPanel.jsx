@@ -1,3 +1,4 @@
+import NonwearStatus from "./NonwearStatus";
 import React, { useMemo } from "react";
 import { buildFileEntries, fileEntryLabel, formatFileSize } from "../services/fileIdentityUtils";
 import SamplingHarmonizationNotice from "./SamplingHarmonizationNotice";
@@ -40,6 +41,7 @@ function InitialQcCard({ entry, payload, loading, error, settings, onDownload })
               <>
                 <span style={{ color: validCount > 0 ? "#166534" : "#991b1b", fontWeight: 800 }}>{validCount} valid</span>
                 <span style={{ color: "#64748b" }}> · {invalidCount} below threshold</span>
+                <div style={{fontSize:12,color:"#334155"}}>{payload.nonwear_detection?.status === "completed_no_nonwear" ? "Non-wear: 0 detected" : payload.nonwear_detection?.status === "detected" ? `Non-wear: ${formatHours(windows.reduce((n,r)=>n+Number(r.detected_nonwear_hours||0),0))}` : `Non-wear: ${payload.nonwear_detection?.status?.replaceAll("_"," ") || "status unavailable"}`}</div>
               </>
             ) : (
               <span style={{ color: "#64748b" }}>Queued</span>
@@ -63,12 +65,7 @@ function InitialQcCard({ entry, payload, loading, error, settings, onDownload })
               </button>
             </div>
             <SamplingHarmonizationNotice harmonization={payload?.participant_join?.sampling_harmonization} compact />
-            <div style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 12, color: payload.detected_nonwear_available ? "#155e75" : "#92400e" }}>
-              <strong>Non-wear QC:</strong> {payload.nonwear_detection?.method === "triaxial_sd_range_60m_15m_ggir_inspired"
-                ? `GGIR-inspired raw-XYZ screening (${payload.nonwear_detection.windows_checked} eligible 60-minute windows; 15-minute steps). `
-                : payload.detected_nonwear_available ? `${payload.nonwear_detection?.method || "Existing device / imported wear mask"}. ` : "Not estimable for these data. "}
-              {payload.nonwear_detection?.limitations || ""} Crespo and Roenneberg classify rest/sleep and are not non-wear detectors.
-            </div>
+            <NonwearStatus details={payload.nonwear_detection} hours={payload.detected_nonwear_available ? windows.reduce((n,r)=>n+Number(r.detected_nonwear_hours||0),0) : null}/>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 12 }}>
               <div style={{ background: "#f8fafc", borderRadius: 10, padding: 10 }}><strong>Recorded</strong><br />{formatHours(payload.recorded_hours)}</div>
               <div style={{ background: "#f8fafc", borderRadius: 10, padding: 10 }}><strong>Initial gaps</strong><br />{formatHours(payload.recording_gap_hours)}</div>
@@ -98,7 +95,7 @@ function InitialQcCard({ entry, payload, loading, error, settings, onDownload })
                         <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", overflowWrap: "anywhere" }}>{row.window_label || row.date}</td>
                         <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", textAlign: "right" }}>{formatHours(row.recorded_hours)}</td>
                         <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", textAlign: "right" }}>{formatHours(row.recording_gap_hours)}</td>
-                        <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", textAlign: "right" }}>{formatHours(row.detected_nonwear_hours)}</td>
+                        <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", textAlign: "right" }}>{payload.detected_nonwear_available ? formatHours(row.detected_nonwear_hours) : "Unavailable"}</td>
                         <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", textAlign: "right" }}>{formatHours(hours)}</td>
                         <td style={{ padding: 7, borderTop: "1px solid #e2e8f0", textAlign: "right", color: valid ? "#166534" : "#991b1b", fontWeight: 800 }}>{valid ? "Yes" : "No"}</td>
                       </tr>
@@ -205,9 +202,9 @@ export default function PreprocessingPanel({
       </div>
       <div style={{border:"1px solid #dbeafe",borderRadius:12,padding:14,marginBottom:16}}>
         <label><strong>Non-wear detection method</strong><br/><select value={nonwearMethod} onChange={e=>onNonwearChange({nonwearMethod:e.target.value})}>
-          <option value="van_hees">Van Hees 30-minute raw XYZ (default)</option><option value="choi">Choi (90-minute activity counts)</option><option value="troiano">Troiano (60-minute activity counts)</option><option value="none">No additional estimator (retain imported wear flags)</option>
+          <option value="van_hees">Van Hees 30-minute raw XYZ (default)</option><option value="actipy_inspired">ActiPy-inspired (90-minute stationary bouts)</option><option value="choi">Choi (90-minute activity counts)</option><option value="troiano">Troiano (60-minute activity counts)</option><option value="none">No additional estimator (retain imported wear flags)</option>
         </select></label>
-        <p style={{fontSize:13}}>Choi and Troiano require additive activity counts; select Original in Step 3. Do not apply them to ENMO, MAD, PIM, ZCM or TAT.</p>
+        <p style={{fontSize:13}}>Van Hees tests unfiltered native XYZ in 30-minute clock-aligned windows (at least 90% sample coverage). It does not detect every short removal. ActiPy-inspired uses 10-second raw XYZ windows with SD below 15 mg on all three axes for at least 90 consecutive minutes; gaps and insufficient coverage break bouts. Both raw detectors work with native BIN/GT3X/CWA and mapped XYZ data. Choi and Troiano require additive activity counts; select Original in Step 3. Do not apply them to ENMO, MAD, PIM, ZCM or TAT.</p>
         {['choi','troiano'].includes(nonwearMethod) && <label><input type="checkbox" checked={countInputConfirmed} onChange={e=>onNonwearChange({countInputConfirmed:e.target.checked})}/> I confirm an imported Original activity column contains additive device counts.</label>}
       </div>
       <RawSignalProcessingPanel

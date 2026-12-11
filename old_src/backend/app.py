@@ -2236,12 +2236,9 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
 
 
 def _plot_support_intervals(raw, settings=None):
+    from .plot_annotations import plot_support_intervals
     if isinstance(settings, str): settings = _json_or_empty(settings)
-    settings = settings if isinstance(settings, dict) else {}
-    return {"masking": getattr(raw, "_ui_mask_intervals", []) or [],
-            "sleepDiary": getattr(raw, "_ui_diary_intervals", []) or [],
-            "startStop": getattr(raw, "_ui_start_stop_intervals", []) or [],
-            "nonwear": (getattr(raw, "_ui_nonwear_intervals", []) or []) if (settings.get("masking") or {}).get("respectNonwear", True) else []}
+    return plot_support_intervals(raw, settings)
 
 
 def _estimate_analysis_stage_total(metric_requests, family_requests, analysis_scope):

@@ -600,12 +600,12 @@ export default function MetricsPanel({
         <div style={{ marginBottom: 10 }}>
           Use sleep diary windows when available. If no diary is uploaded, the app can estimate the main sleep/rest window only with pyActigraphy onset/offset detection.
           The default automatic method is <BubbleInfo
-            label="Crespo_AoT"
-            content="Crespo_AoT estimates activity offset/onset periods from the rest-activity pattern. It is an alternative to Roenneberg_AoT for detecting the main rest window when no sleep diary is uploaded."
+            label="Roenneberg_AoT"
+            content="Roenneberg_AoT is the default automatic rest-window detector when no diary is uploaded. Use it cautiously if the sampling or epoch structure differs from its assumptions."
           />.
           An alternative is <BubbleInfo
-            label="Roenneberg_AoT"
-            content="Roenneberg_AoT is an alternative automatic sleep/rest detector based on consolidated rest periods and threshold/trend-style detection. Use it cautiously when your data sampling/epoch structure differs from its expected assumptions."
+            label="Crespo_AoT"
+            content="Crespo_AoT estimates activity offset/onset periods from the rest-activity pattern. It is an alternative to Roenneberg_AoT when no sleep diary is uploaded."
           />.
         </div>
 

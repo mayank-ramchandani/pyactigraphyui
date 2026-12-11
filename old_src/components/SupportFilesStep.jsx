@@ -1,16 +1,5 @@
-import { alignedBands, intervalColor } from "./AnnotatedRecordingPlot";
+import { RecordingTimeline } from "./AnnotatedRecordingPlot";
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceArea,
-  Brush,
-} from "recharts";
 
 const supportFileExtensions = ".csv,.ods,.xls,.xlsx,.txt";
 const ALL_FILES_ID = "__all__";
@@ -98,11 +87,6 @@ function intervalInBounds(start, stop, bounds) {
   return true;
 }
 
-function axisValue(value) {
-  if (!value) return value;
-  return String(value).replace("T", " ").replace("Z", "");
-}
-
 function fileLabel(fileId) {
   if (!fileId || fileId === ALL_FILES_ID) return "All files";
   return fileId;
@@ -178,7 +162,7 @@ export default function SupportFilesStep({
   const bounds = useMemo(() => getPreviewBounds(selectedPreviewData), [selectedPreviewData]);
   const hasPlot = plotPoints.length > 0;
   const visiblePlotIntervals = mergedSettings.apply === false ? [] : (mergedSettings.manualIntervals || []).filter((interval) => intervalAppliesToSelectedFile(interval, selectedFileId));
-  const plotAnnotations = alignedBands(plotPoints, {...(selectedPreviewData?.support_intervals || {}), [type]: [...(selectedPreviewData?.support_intervals?.[type] || []).filter(x=>!String(x.source||'').startsWith('manual')), ...visiblePlotIntervals]});
+  const plotAnnotations = {...(selectedPreviewData?.support_intervals || {}), [type]: mergedSettings.apply === false ? [] : [...(selectedPreviewData?.support_intervals?.[type] || []).filter(x=>!String(x.source||'').startsWith('manual')), ...visiblePlotIntervals], draft: draft.start && draft.stop ? [{...draft, source:"pending selection"}] : []};
 
   const updateSettings = (patch) => {
     onSettingsChange({ ...mergedSettings, ...patch });
@@ -347,23 +331,8 @@ export default function SupportFilesStep({
             <div style={{ color: "#64748b", fontSize: 13, lineHeight: 1.5, marginBottom: 8 }}>
               Drag the small range selector under the plot to zoom into a fine-grained time window. Click the zoomed line to set start/stop points for <strong>{joinedParticipantMode ? joinedTimelineDisplayLabel : selectedFileId}</strong>.
             </div>
-            <div style={{ height: 330, border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#f8fafc", marginBottom: 16 }}>
-              <ResponsiveContainer key={plotZoomKey} width="100%" height="100%">
-                <LineChart data={plotPoints} onClick={applyPlotClick} margin={{ top: 10, right: 20, left: 5, bottom: 42 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="timestamp" minTickGap={40} tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  {plotAnnotations.map((interval, idx) => (
-                    <ReferenceArea key={`interval-${idx}`} x1={interval.x1} x2={interval.x2} fill={interval.color} fillOpacity={0.2} label={interval.label} ifOverflow="hidden" />
-                  ))}
-                  {draft.start && draft.stop && (
-                    <ReferenceArea x1={axisValue(draft.start)} x2={axisValue(draft.stop)} ifOverflow="extendDomain" />
-                  )}
-                  <Line type="monotone" dataKey="activity" dot={false} strokeWidth={1.5} isAnimationActive={false} />
-                  <Brush dataKey="timestamp" height={26} travellerWidth={10} />
-                </LineChart>
-              </ResponsiveContainer>
+            <div style={{ border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#f8fafc", marginBottom: 16 }}>
+              <RecordingTimeline key={`${selectedFileId}-${plotZoomKey}`} plotPoints={plotPoints} intervals={plotAnnotations} onClick={applyPlotClick} showReset={false}/>
             </div>
           </>
         ) : (

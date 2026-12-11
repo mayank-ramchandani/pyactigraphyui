@@ -1,3 +1,4 @@
+import NonwearStatus from "./NonwearStatus";
 import AnnotatedRecordingPlot from "./AnnotatedRecordingPlot";
 import React, { useState } from "react";
 import {
@@ -289,12 +290,13 @@ function DataQualityCard({ dataQuality }) {
       <div style={{ color: "#475569", lineHeight: 1.6, fontSize: 14, marginBottom: 12 }}>
         Valid {windowLabel}: <strong>{dataQuality.valid_quality_windows ?? dataQuality.valid_days ?? 0}</strong> of {dataQuality.quality_windows ?? dataQuality.calendar_days ?? 0}; recommended/configured minimum {settings.minimum_valid_hours_per_day ?? 16} h per {singularWindowLabel}. Longest consecutive run: <strong>{dataQuality.longest_consecutive_valid_days ?? dataQuality.valid_days ?? 0}</strong> window(s). Completely unrecorded windows: {dataQuality.completely_missing_days ?? 0}. Recommended/configured rhythm/SRI minimum: {settings.minimum_consecutive_valid_days_for_rhythm ?? settings.minimum_valid_days_for_rhythm ?? 2} consecutive valid windows.
       </div>
+      <NonwearStatus details={dataQuality.nonwear_detection} hours={dataQuality.detected_nonwear_available ? dataQuality.detected_nonwear_hours : null} excludedHours={dataQuality.excluded_nonwear_hours}/>
       <div style={{ overflowX: "auto", maxHeight: 420, overflowY: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 860 }}>
           <thead>
             <tr>
               {[
-                windowMode === "recording_anchored" ? "Quality window" : "Date", "Recorded h", "Gap h", "Detected non-wear h", "Manual mask h", "Analyzable h", "Valid", "Reason",
+                windowMode === "recording_anchored" ? "Quality window" : "Date", "Recorded h", "Gap h", "Detected non-wear h", "Excluded non-wear h", "Manual mask h", "Analyzable h", "Valid", "Reason",
               ].map((label, index, labels) => <th key={label} style={{ textAlign: index === 0 || index === labels.length - 1 ? "left" : "right", padding: 8, borderBottom: "1px solid #bbf7d0" }}>{label}</th>)}
             </tr>
           </thead>
@@ -302,8 +304,8 @@ function DataQualityCard({ dataQuality }) {
             {dataQuality.daily_qc.map((row) => (
               <tr key={row.window_start || row.date}>
                 <td style={{ padding: 8, borderTop: "1px solid #dcfce7", overflowWrap: "anywhere" }}>{row.window_label || row.date}</td>
-                {["recorded_hours", "recording_gap_hours", "detected_nonwear_hours", "manual_mask_hours", "analyzable_hours"].map((key) => (
-                  <td key={key} style={{ padding: 8, borderTop: "1px solid #dcfce7", textAlign: "right" }}>{formatSigFigNumber(row[key])}</td>
+                {["recorded_hours", "recording_gap_hours", "detected_nonwear_hours", "excluded_nonwear_hours", "manual_mask_hours", "analyzable_hours"].map((key) => (
+                  <td key={key} style={{ padding: 8, borderTop: "1px solid #dcfce7", textAlign: "right" }}>{key === "detected_nonwear_hours" && !dataQuality.detected_nonwear_available ? "Unavailable" : formatSigFigNumber(row[key])}</td>
                 ))}
                 <td style={{ padding: 8, borderTop: "1px solid #dcfce7", textAlign: "right", color: row.valid_day ? "#166534" : "#991b1b", fontWeight: 700 }}>{row.valid_day ? "Yes" : "No"}</td>
                 <td style={{ padding: 8, borderTop: "1px solid #dcfce7", color: "#475569", fontSize: 13 }}>{row.exclusion_reason || "—"}</td>

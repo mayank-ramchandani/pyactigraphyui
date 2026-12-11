@@ -684,7 +684,7 @@ export default function PreviewPanel({
 
                 {points.length === 0 ? (
                   <div style={{ color: "#64748b" }}>No preview points were returned.</div>
-                ) : mode !== "light" ? <AnnotatedRecordingPlot preview={previewData} /> : (
+                ) : mode !== "light" ? <AnnotatedRecordingPlot key={previewZoomKey} preview={previewData} valueLabel={activityAxisLabel} showReset={false} /> : (
                   <div style={{ width: "100%", height: 320 }}> 
                     <ResponsiveContainer key={previewZoomKey} width="100%" height="100%">
                       <LineChart data={points} margin={{ top: 8, right: 24, left: 8, bottom: 48 }}>

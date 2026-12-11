@@ -1,3 +1,4 @@
+import NonwearStatus from "./NonwearStatus";
 import React, {useMemo,useState} from 'react';
 import {ResponsiveContainer,LineChart,Line,XAxis,YAxis,Tooltip,CartesianGrid,ReferenceArea,Brush} from 'recharts';
 import {annotationBands,annotationTracks,bandsAt,intervalDetails,timestampMs,visibleBands} from '../services/plotAnnotations';
@@ -70,6 +71,7 @@ export default function AnnotatedRecordingPlot({preview,valueLabel='Activity',sh
   return <div style={{border:'1px solid #e2e8f0',borderRadius:12,padding:12,marginBottom:12}}>
     <strong>Annotated activity recording</strong>
     <p style={{fontSize:12,color:'#64748b'}}>Activity before final quality exclusions. Shading shows annotations, not automatically scored sleep. Hover over the trace or interval tracks for details. The range selector zooms the plot; narrow annotations remain visible in the tracks even between sampled points.</p>
+    <NonwearStatus details={preview.nonwear_detection} compact/>
     <RecordingTimeline key={preview.preview_file_key || preview.preview_file_name || preview.summary?.start} plotPoints={preview.full_recording_preview} intervals={preview.support_intervals} valueLabel={valueLabel} showReset={showReset}/>
   </div>;
 }

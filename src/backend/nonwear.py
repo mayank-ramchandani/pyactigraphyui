@@ -86,15 +86,22 @@ class TriaxialNonwear:
     def finish(self) -> dict[str, Any]:
         flags: set[int] = set()
         windows_checked = 0
+        candidate_windows = 0
+        skipped_coverage = 0
+        qualifying_windows = 0
+        screened_samples = 0
         rate = float(np.median(self.sample_rates)) if self.sample_rates else None
         if rate:
             for key in sorted(self.blocks):
                 if key % self.stride_blocks: continue
+                candidate_windows += 1
                 pieces = [self.blocks.get(key + j) for j in range(self.window_blocks)]
                 if any(p is None for p in pieces):
+                    skipped_coverage += 1
                     continue
                 n = sum(p.n for p in pieces)
                 if n < self.min_coverage * self.window_blocks * STEP_SECONDS * rate:
+                    skipped_coverage += 1
                     continue
                 total = sum((p.total for p in pieces), np.zeros(3))
                 squared = sum((p.squared for p in pieces), np.zeros(3))
@@ -102,9 +109,11 @@ class TriaxialNonwear:
                 hi = np.maximum.reduce([p.maximum for p in pieces])
                 sd = np.sqrt(np.maximum(squared / n - (total / n) ** 2, 0))
                 windows_checked += 1
+                screened_samples += n
                 low_sd=sd < self.sd_g; low_range=(hi-lo)<self.range_g
                 qualifies=(np.count_nonzero(low_sd)>=self.min_axes or np.count_nonzero(low_range)>=self.min_axes) if self.axis_rule=="or" else np.count_nonzero(low_sd & low_range)>=self.min_axes
                 if qualifies:
+                    qualifying_windows += 1
                     # Central 15m block or entire 60m; require measured coverage.
                     for candidate in ([key + 1] if self.approach == "central" else list(range(key,key+self.window_blocks))):
                         flags.add(candidate)
@@ -118,6 +127,10 @@ class TriaxialNonwear:
                 "min_axes": self.min_axes, "minimum_coverage": self.min_coverage,
                 "native_sample_rate_hz": rate, "windows_checked": windows_checked,
                 "native_samples_screened": self.n_samples, "nonwear_intervals": intervals,
+                "candidate_windows": candidate_windows, "windows_skipped_coverage": skipped_coverage,
+                "qualifying_windows": qualifying_windows, "window_minutes": self.window_blocks * STEP_SECONDS / 60,
+                "step_minutes": self.stride_blocks * STEP_SECONDS / 60, "axis_rule": self.axis_rule,
+                "sample_count_in_tested_windows": screened_samples,
                 "limitations": "Approximation, not GGIR-identical: no GGIR brand calibration, "
                                "surrounded-wear rule, epoch imputation or full 2013/2023 refinements."}
 
@@ -136,6 +149,107 @@ class VanHeesNonwear(TriaxialNonwear):
         result.update(method='van_hees_30m_sd_or_range',window_minutes=30,step_minutes=30,
             limitations='Van Hees 30-minute operational variant: SD <3 mg OR range <50 mg on at least two axes; 90% observed coverage. Not a GGIR-identical implementation.')
         return result
+
+class ActipyInspiredNonwear:
+    """Streaming adaptation of ActiPy 3.6.1 stationary-bout detection.
+
+    Recording-origin 10 s bins, sample SD <15 mg on ALL three axes, and
+    >=90 min contiguous stationary bins. Missing/undercovered bins break bouts.
+    Unlike upstream, no forward filling, calibration or low-pass preprocessing,
+    and all complete qualifying bins are included in half-open intervals.
+    Only the current bin and current stationary run are kept in memory.
+    """
+    method = 'actipy_inspired_10s_90m'
+    def __init__(self):
+        self.origin = None
+        self.key = None
+        self.n = 0
+        self.total = np.zeros(3)
+        self.squared = np.zeros(3)
+        self.rate = None
+        self.run_start = None
+        self.run_end = None
+        self.intervals = []
+        self.checked = self.skipped = self.stationary = self.samples = 0
+        self.longest_run = 0
+
+    def _close_run(self):
+        if self.run_start is not None:
+            length = (self.run_end - self.run_start + 1) * 10
+            self.longest_run = max(self.longest_run, length)
+            if length >= 90 * 60:
+                self.intervals.append({
+                    'start': pd.Timestamp(self.origin + self.run_start*10, unit='s').isoformat(),
+                    'stop': pd.Timestamp(self.origin + (self.run_end+1)*10, unit='s').isoformat(),
+                })
+        self.run_start = self.run_end = None
+
+    def _close_bin(self):
+        if self.key is None:
+            return
+        if self.n < max(2, .9 * 10 * self.rate):
+            self.skipped += 1
+            self._close_run()
+        else:
+            self.checked += 1
+            variance = np.maximum((self.squared - self.total**2 / self.n)/(self.n-1), 0)
+            if np.all(np.sqrt(variance) < .015):
+                self.stationary += 1
+                if self.run_end is None or self.key != self.run_end + 1:
+                    self._close_run()
+                    self.run_start = self.key
+                self.run_end = self.key
+            else:
+                self._close_run()
+        self.key = None
+        self.n = 0
+        self.total.fill(0)
+        self.squared.fill(0)
+
+    def add(self, xyz, start_seconds, sample_rate_hz):
+        xyz = np.asarray(xyz, dtype=np.float64)
+        rate = float(sample_rate_hz)
+        if xyz.ndim != 2 or xyz.shape[1] != 3 or not len(xyz) or not np.isfinite(rate) or rate <= 0:
+            return
+        if self.origin is None:
+            self.origin = float(start_seconds)
+            self.rate = rate
+        if not np.isclose(rate, self.rate, rtol=1e-4):
+            raise ValueError('ActiPy-inspired non-wear requires a consistent native sampling rate.')
+        keys = np.floor(((float(start_seconds)-self.origin) + np.arange(len(xyz))/rate + 1e-6)/10).astype(np.int64)
+        cuts = np.r_[0, np.flatnonzero(np.diff(keys))+1, len(keys)]
+        for a, b in zip(cuts[:-1], cuts[1:]):
+            key = int(keys[a])
+            if self.key is not None and key < self.key:
+                raise ValueError('Non-increasing non-wear sample timestamps.')
+            if self.key != key:
+                self._close_bin()
+                self.key = key
+            part = xyz[a:b]
+            part = part[np.isfinite(part).all(axis=1)]
+            self.n += len(part)
+            self.samples += len(part)
+            self.total += part.sum(axis=0)
+            self.squared += (part*part).sum(axis=0)
+
+    def finish(self):
+        self._close_bin()
+        self._close_run()
+        return {'method': self.method, 'sd_threshold_g': .015, 'min_axes': 3,
+                'axis_rule': 'all', 'minimum_coverage': .9, 'window_minutes': 10/60,
+                'step_minutes': 10/60, 'minimum_duration_minutes': 90,
+                'native_sample_rate_hz': self.rate, 'native_samples_screened': self.samples,
+                'windows_checked': self.checked, 'candidate_windows': self.checked+self.skipped,
+                'windows_skipped_coverage': self.skipped, 'qualifying_windows': self.stationary,
+                'longest_stationary_minutes': self.longest_run/60,
+                'nonwear_intervals': list(self.intervals),
+                'limitations': 'ActiPy 3.6.1-inspired, not its native flag_nonwear: unfiltered XYZ, no extra calibration or forward filling; 90% bin coverage; gaps break bouts; >=90 min including the last complete bin. Qualifying windows are stationary 10-second bins, not necessarily non-wear.'}
+
+
+def raw_nonwear_detector(settings=None):
+    method = (settings or {}).get('nonwear_method', (settings or {}).get('nonwearMethod', 'van_hees'))
+    return ActipyInspiredNonwear() if method == 'actipy_inspired' else VanHeesNonwear()
+
 
 def wear_mask_from_intervals(index: pd.DatetimeIndex, intervals: list[dict]) -> pd.Series:
     """Convert half-open non-wear intervals to an epoch mask without filling gaps."""
@@ -178,13 +292,20 @@ def count_nonwear_intervals(series: pd.Series, method: str, epoch_seconds: float
     changes=np.flatnonzero(np.diff(np.r_[False,eligible,False].astype(int)))
     intervals=[{'start':minute.index[a].isoformat(),'stop':(minute.index[b-1]+pd.Timedelta(minutes=1)).isoformat()} for a,b in zip(changes[::2],changes[1::2]) if b-a>=minimum]
     return {'method':method,'windows_checked':int(np.isfinite(v).sum()),'nonwear_intervals':intervals,
-            'minimum_duration_minutes':minimum,'limitations':'Count-based operational implementation on complete one-minute sums; not validated against proprietary software.'}
+            'minimum_duration_minutes':minimum,'candidate_windows':n,'windows_skipped_coverage':int((~np.isfinite(v)).sum()),'qualifying_windows':None,'window_minutes':1,'step_minutes':1,'limitations':'Count-based operational implementation on complete one-minute sums; not validated against proprietary software.'}
 
 
 def select_nonwear(raw, settings, mapping):
     """Select one estimator; imported/device wear masks remain separate."""
-    method=(settings or {}).get('nonwear_method','van_hees')
-    if method=='van_hees': return raw
+    method=(settings or {}).get('nonwear_method',(settings or {}).get('nonwearMethod','van_hees'))
+    if method in {'van_hees', 'actipy_inspired'}:
+        existing = getattr(raw, '_ui_nonwear_summary', None) or {}
+        compatible = existing.get('method') == ActipyInspiredNonwear.method if method == 'actipy_inspired' else bool(existing) and existing.get('method') not in {ActipyInspiredNonwear.method, 'none', 'choi', 'troiano', 'actipy_inspired'}
+        if not compatible:
+            raw._ui_nonwear_summary={'method':method,'windows_checked':0,'nonwear_intervals':[],
+                'unavailable_reason':'This reader did not supply native triaxial acceleration for screening.'}
+            raw._ui_nonwear_intervals=[]
+        return raw
     if method=='none':
         summary={'method':'none','windows_checked':0,'nonwear_intervals':[]}
     else:
