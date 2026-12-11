@@ -31,3 +31,9 @@
 
 ### CWA eligibility follow-up
 The original frontend rejected CWA files in `services/rawSignalEligibility.js`; the December frontend accepts native CWA and CWA.GZ (case-insensitive), including names containing spaces. This follow-up clarifies all raw-control copy, adds regression tests, and updates the tabular rejection message. If the browser still reports that only GT3X and BIN are supported, verify the deployed frontend commit, rebuild and deploy it, and reload without cache. Deploy the matching backend as well. Eligibility tests do not establish that a real CWA file decodes successfully.
+
+### Interactive annotation follow-up
+- Shared numeric-time Recharts timeline for activity preview, support-file editors, analysis interval selection and final per-file activity plots. Existing light-window selector also uses the timeline for its own selected windows, but independent light previews do not receive activity detector intervals.
+- Removed inline annotation labels, added category toggles, separate interval tracks with overlap packing, hover/tap/focus details, zoom clipping, and exact timestamp positioning independent of sampled activity points. Adjacent non-wear detector windows merge for display only.
+- Backend emits algorithm non-wear intervals even when `respectNonwear` is false, with method/source and configured exclusion status. No change to detector thresholds, QC, or metric calculations. Native/imported wear masks not represented in `_ui_nonwear_intervals` are not newly visualized.
+- Validation: 13 frontend helper tests, 3 backend annotation tests, Python compilation and JSX transpilation checks. Real-device, browser rendering, zoom/interaction and full application integration testing remain outstanding (root frontend build configuration and pyActigraphy dependency absent in this environment).

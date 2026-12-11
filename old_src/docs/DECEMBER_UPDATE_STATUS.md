@@ -28,3 +28,6 @@
 - Choi et al.: https://doi.org/10.1249/MSS.0b013e3181ed61a3
 - Troiano et al.: https://doi.org/10.1249/mss.0b013e31815a51b3
 - GDPR: https://eur-lex.europa.eu/eli/reg/2016/679/oj
+
+### CWA eligibility follow-up
+The original frontend rejected CWA files in `services/rawSignalEligibility.js`; the December frontend accepts native CWA and CWA.GZ (case-insensitive), including names containing spaces. This follow-up clarifies all raw-control copy, adds regression tests, and updates the tabular rejection message. If the browser still reports that only GT3X and BIN are supported, verify the deployed frontend commit, rebuild and deploy it, and reload without cache. Deploy the matching backend as well. Eligibility tests do not establish that a real CWA file decodes successfully.

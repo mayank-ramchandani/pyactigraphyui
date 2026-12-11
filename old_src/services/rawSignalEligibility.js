@@ -10,7 +10,7 @@ export function getRawSignalFileEligibility(files = []) {
   const recordings = Array.isArray(files) ? files : [];
   const unsupported = recordings.filter((file) => {
     const name = String(file?.name || "").trim().toLowerCase();
-    return !/([.]gt3x|[.](bin|cwa)([.]gz)?)$/.test(name);
+    return ![".gt3x", ".bin", ".bin.gz", ".cwa", ".cwa.gz"].some((extension) => name.endsWith(extension));
   });
   if (recordings.length === 0) {
     return {

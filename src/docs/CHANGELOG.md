@@ -1,5 +1,11 @@
 ## 12 November 2026 — local CLI, high-priority catalog, raw non-wear QC, three-way agreement
 
+## 2026-12-10 — Interactive recording annotations
+
+- Display detected non-wear regardless of the analytical exclusion toggle; show method and configured exclusion status on hover.
+- Replace inline interval text with color-coded, independently toggleable bands and separate overlap-aware tracks. Hover/tap/focus reveals timestamps, duration and source; zoom retains exact interval bounds.
+- Share timeline rendering across activity preview, support-file editors, interval selection and final activity plots. No changes to non-wear algorithms or analytical metrics.
+
 - Added a Linux/macOS/WSL local staged processing CLI, with per-file QC, masked epoch exports, rhythm/sleep/light analysis, daily/aggregate files and provenance.
 - Added a streaming triaxial 60-minute / 15-minute GGIR-inspired non-wear screening for supported raw GENEActiv, GT3X and mapped XYZ. This is **not** Crespo/Roenneberg and **not** a GGIR-equivalent reproduction.
 - Exposed native sample frequency, valid hours, daily detected non-wear and valid-day counts to QC and initial QC exports.

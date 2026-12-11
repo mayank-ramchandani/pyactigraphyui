@@ -77,6 +77,12 @@ Preview each recording before analysis. In joined participant mode, the preview 
 
 The preview is also needed for plot-based interval selection in later steps.
 
+### Interactive annotation tracks
+
+The chronological activity preview, cleaning/masking and diary plots, activity analysis interval selector and final per-recording activity plot use the same interactive timeline. Colors distinguish detected non-wear, uploaded/manual masks, recording windows and individual diary states. No text labels are drawn inside the shaded bands. Separate tracks below the chart prevent labels from colliding, and overlapping intervals of the same type use separate rows. Hover on the activity trace to see all annotations at the sampled time, or hover, tap or keyboard-focus an interval bar for its exact start, stop, duration and available source/method. Use the checkboxes to hide/show categories (visual only), drag the range selector to zoom, and reset zoom to view the whole recording. Click the trace to set a start/stop time on interval-editing pages; typed date/time fields still provide precise selection.
+
+Detected algorithm non-wear is shown even if **Respect detected or mapped non-wear** is disabled. Hover details distinguish detection from the configured QC exclusion setting. Adjacent detected blocks with the same method/source and exclusion status are combined for display only. The plot does not infer non-wear from low activity or missing data. Native/imported wear masks without detector interval records may still affect QC but are not separately plotted by this update. No displayed non-wear intervals does not prove continuous wear. The activity line remains a sampled pre-final-QC preview, not a fully masked series. Reload the preview after changing settings or support files if it is stale.
+
 ## 5. Cleaning and Masking
 
 ### Recording start and stop
