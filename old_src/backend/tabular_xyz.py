@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .io_helpers import build_baseraw_from_dataframe, _coerce_localized_numeric
-from .nonwear import VanHeesNonwear
+from .nonwear import raw_nonwear_detector
 from .activity_mapping import attach_mapping_metadata, mapping_metadata
 
 
@@ -70,7 +70,7 @@ def load_xyz_as_baseraw(dataframe: pd.DataFrame, mapping: dict, *, name: str, ep
         raise ValueError("Cannot estimate sample rate from the XYZ timestamps.")
     if sample_seconds > period:
         raise ValueError(f"XYZ sample spacing ({sample_seconds:g}s) exceeds chosen {period}s epoch; choose an appropriate epoch length.")
-    nonwear_screen = VanHeesNonwear()
+    nonwear_screen = raw_nonwear_detector(signal_settings)
     # CSV XYZ is capped at 5M samples; use bounded batches for consistency.
     for start in range(0, len(frame), 100_000):
         chunk = frame.iloc[start:start+100_000]
@@ -125,6 +125,11 @@ def load_xyz_as_baseraw(dataframe: pd.DataFrame, mapping: dict, *, name: str, ep
                 output.attrs["nonwear_source_column"] = source_col
     raw = build_baseraw_from_dataframe(output, name=name, uuid="xyz-csv-import")
     raw._ui_nonwear_summary = nonwear_screen.finish()
+    if frame.index.tz is not None:
+        # Raw screening uses epoch seconds; preserve the original timezone.
+        for interval in raw._ui_nonwear_summary["nonwear_intervals"]:
+            for key in ("start", "stop"):
+                interval[key] = pd.Timestamp(interval[key]).tz_localize("UTC").tz_convert(frame.index.tz).isoformat()
     raw._ui_nonwear_intervals = raw._ui_nonwear_summary["nonwear_intervals"]
     raw._ui_tabular_xyz_info = {
         "axis_columns": cols, "input_unit": unit,

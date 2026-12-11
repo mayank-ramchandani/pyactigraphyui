@@ -879,6 +879,7 @@ def _load_native_supported_file(
                 epoch_seconds=int((activity_signal_settings or {}).get("epoch_seconds", 30)),
                 activity_mapping=requested_mapping, signal_settings=activity_signal_settings,
             )
+            raw.metadata = {**(getattr(raw, "metadata", None) or {}), "detected_mapping": mapping}
             from .nonwear import select_nonwear
             return select_nonwear(raw, activity_signal_settings, raw_mapping_metadata(raw)), "tabular_raw_xyz"
         if mapping.get("timestamp_col"):
@@ -1137,7 +1138,8 @@ def preview_basic(
             content={
                 **preview,
                 "support_summary": support_summary,
-                "support_intervals": _plot_support_intervals(raw, supportFileSettings),
+                "support_intervals": _plot_support_intervals(raw, json.loads(supportFileSettings) if isinstance(supportFileSettings, str) else supportFileSettings),
+                "nonwear_detection": _preview_nonwear_details(raw),
                 "detected_input_type": reader_type,
                 "native_reader_used": reader_type != "tabular_mapped",
                 "activity_mapping": mapping_details,
@@ -1207,6 +1209,8 @@ def initial_data_qc(
             source_names.append(upload.filename or Path(path).name)
             additional_reader_types.append(additional_reader)
 
+        from .settings_compatibility import settings_compatibility_profile
+        settings_compatibility = [settings_compatibility_profile(item, kind, _native_sample_rate_hz) for item, kind in zip(raw_items, [reader_type, *additional_reader_types])]
         participant_join = {"joined": False, "source_files": source_names}
         if len(raw_items) > 1:
             if any(item != reader_type for item in additional_reader_types):
@@ -1219,6 +1223,7 @@ def initial_data_qc(
             content={
                 **payload,
                 "detected_input_type": reader_type,
+                "settings_compatibility": settings_compatibility,
                 "native_reader_used": reader_type != "tabular_mapped",
                 "activity_mapping": raw_mapping_metadata(raw),
                 "participant_join": participant_join,
@@ -2235,6 +2240,12 @@ def _apply_support_file_logic(raw, masking_paths=None, diary_paths=None, start_s
 
 
 
+def _preview_nonwear_details(raw):
+    from .data_quality import _nonwear_details, _detected_wear_mask, _numeric_activity_series
+    index = _numeric_activity_series(raw).index
+    return _nonwear_details(raw, _detected_wear_mask(raw, index) is not None)
+
+
 def _plot_support_intervals(raw, settings=None):
     from .plot_annotations import plot_support_intervals
     if isinstance(settings, str): settings = _json_or_empty(settings)
@@ -2817,6 +2828,13 @@ def _concatenate_raw_recordings(raw_items: List[Any], source_names: List[str]) -
     summaries = [getattr(raw, "_ui_nonwear_summary", None) or {} for raw in raw_items]
     first._ui_nonwear_intervals = [interval for raw in raw_items for interval in (getattr(raw, "_ui_nonwear_intervals", []) or [])]
     first._ui_nonwear_summary = {**summaries[0], "windows_checked": sum(int(x.get("windows_checked") or 0) for x in summaries), "nonwear_intervals": first._ui_nonwear_intervals, "source_summaries": [{k:v for k,v in x.items() if k != "nonwear_intervals"} for x in summaries]}
+    for field in ("candidate_windows", "windows_skipped_coverage", "qualifying_windows", "native_samples_screened", "sample_count_in_tested_windows"):
+        values = [x.get(field) for x in summaries]
+        if any(v is not None for v in values):
+            first._ui_nonwear_summary[field] = sum(v or 0 for v in values)
+    longest = [x.get("longest_stationary_minutes") for x in summaries]
+    if any(v is not None for v in longest):
+        first._ui_nonwear_summary["longest_stationary_minutes"] = max(v or 0 for v in longest)
     participant_join = {
         "joined": True,
         "source_files": source_names,
@@ -3016,6 +3034,7 @@ def analyze_basic(
 
         annotated_preview = build_native_preview(raw, activity_channel=activityChannel, resample_freq="1min")
         annotated_preview["support_intervals"] = _plot_support_intervals(raw, analysis_config.get("supportFileSettings", {}))
+        annotated_preview["nonwear_detection"] = _preview_nonwear_details(raw)
         with session.stage("preprocessing.missingness_nonwear_valid_days", category="preprocessing"):
             raw, data_quality = apply_data_quality_control(
                 raw,

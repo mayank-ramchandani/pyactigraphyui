@@ -7,7 +7,7 @@ import pandas as pd
 from .activity_mapping import attach_mapping_metadata, mapping_metadata, normalize_activity_signal_settings
 from .activity_metrics import EpochPIMAccumulator, EpochZCMAccumulator, EpochTATAccumulator, StreamingMoments
 from .raw_signal_processing import RawSignalProcessor, raw_signal_units, output_unit_factor
-from .nonwear import VanHeesNonwear
+from .nonwear import raw_nonwear_detector
 
 
 def load_raw_device(file_path, epoch_seconds=30, activity_mapping='auto', activity_signal_settings=None):
@@ -65,7 +65,7 @@ def reduce_decoded(records, info, file_path, epoch_seconds=30, activity_mapping=
             raise ValueError('Original ActiGraph-style counts require a 30 Hz GT3X recording. Choose a raw-derived activity mapping.')
         if config['enabled']:
             raise ValueError('Custom filtering cannot be applied to ActiGraph counts.')
-    nonwear = VanHeesNonwear()
+    nonwear = raw_nonwear_detector(settings)
     def runs():
         previous=None
         for pos in range(0,len(records),100000):

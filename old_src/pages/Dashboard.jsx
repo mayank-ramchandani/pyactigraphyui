@@ -34,7 +34,7 @@ import {
 import { buildAnalysisPayload } from "../services/analysisConfigUtils";
 import { supabase, supabaseConfigured } from "../services/supabaseClient";
 import { buildFileEntries, fileSelectionKey, resolveFileSelection } from "../services/fileIdentityUtils";
-import { recordingSignature, makeSession, restoreSession } from "../services/sessionState";
+import { recordingSignature, makeSession, restoreSession, makePreset, readPreset, mergePortableSettings, profileFromQc, requireCompatible, recordingFormat, PRESET_SCHEMA } from "../services/sessionState";
 import { downloadBlob, makeSafeFilename } from "../services/exportUtils";
 import { getRawSignalFileEligibility } from "../services/rawSignalEligibility";
 
@@ -318,6 +318,7 @@ export default function Dashboard() {
   const [csvSeparator, setCsvSeparator] = useState(",");
   const [showManualMapping, setShowManualMapping] = useState(false);
 
+  const [exportPreferences, setExportPreferences] = useState({ daily: true, aggregate: true });
   const [resultsGenerated, setResultsGenerated] = useState(false);
   const [selectedResultMetric, setSelectedResultMetric] = useState("");
   const [qcWarnings, setQcWarnings] = useState([]);
@@ -789,6 +790,7 @@ export default function Dashboard() {
     setLightAnalysisError("");
     setLightResults({});
     setSupportFileSummary(null);
+    setDataQuality(null);
     if (!preserveWindows) setAnalysisWindowSettings({
       mode: "full",
       intervalPreset: "manual",
@@ -883,35 +885,132 @@ export default function Dashboard() {
     resetPreviewAndResults();
   };
 
-  const sessionSetters = {analysisMode:setAnalysisMode, participantFileMode:setParticipantFileMode, analysisScope:setAnalysisScope, selectedFamilies:setSelectedFamilies, selectedMetrics:setSelectedMetrics, selectedAlgorithm:setSelectedAlgorithm, sharedValues:setSharedValues, metricOverrides:setMetricOverrides, algorithmParams:setAlgorithmParams, sleepWindowSettings:setSleepWindowSettings, supportFileSettings:setSupportFileSettings, analysisWindowSettings:setAnalysisWindowSettings, selectedLightMetrics:setSelectedLightMetrics, lightMetricSettings:setLightMetricSettings, activityChannel:setActivityChannel, previewActivityMapping:setPreviewActivityMapping, activityMapping:setActivityMapping, activitySignalSettings:setActivitySignalSettings, activityTransform:setActivityTransform, lightTransform:setLightTransform, csvMapping:setCsvMapping, csvSeparator:setCsvSeparator, showManualMapping:setShowManualMapping, selectedAnalysisFileNames:setSelectedAnalysisFileNames};
-  const sessionSettings = {analysisMode,participantFileMode,analysisScope,selectedFamilies,selectedMetrics,selectedAlgorithm,sharedValues,metricOverrides,algorithmParams,sleepWindowSettings,supportFileSettings,analysisWindowSettings,selectedLightMetrics,lightMetricSettings,activityChannel,previewActivityMapping,activityMapping,activitySignalSettings,activityTransform,lightTransform,csvMapping,csvSeparator,showManualMapping,selectedAnalysisFileNames};
+  const sessionSetters = {analysisMode:setAnalysisMode, participantFileMode:setParticipantFileMode, analysisScope:setAnalysisScope, selectedFamilies:setSelectedFamilies, selectedMetrics:setSelectedMetrics, selectedAlgorithm:setSelectedAlgorithm, sharedValues:setSharedValues, metricOverrides:setMetricOverrides, algorithmParams:setAlgorithmParams, sleepWindowSettings:setSleepWindowSettings, supportFileSettings:setSupportFileSettings, analysisWindowSettings:setAnalysisWindowSettings, selectedLightMetrics:setSelectedLightMetrics, lightMetricSettings:setLightMetricSettings, activityChannel:setActivityChannel, previewActivityMapping:setPreviewActivityMapping, activityMapping:setActivityMapping, activitySignalSettings:setActivitySignalSettings, activityTransform:setActivityTransform, lightTransform:setLightTransform, csvMapping:setCsvMapping, csvSeparator:setCsvSeparator, showManualMapping:setShowManualMapping, exportPreferences:setExportPreferences, selectedAnalysisFileNames:setSelectedAnalysisFileNames};
+  const sessionSettings = {analysisMode,participantFileMode,analysisScope,selectedFamilies,selectedMetrics,selectedAlgorithm,sharedValues,metricOverrides,algorithmParams,sleepWindowSettings,supportFileSettings,analysisWindowSettings,selectedLightMetrics,lightMetricSettings,activityChannel,previewActivityMapping,activityMapping,activitySignalSettings,activityTransform,lightTransform,csvMapping,csvSeparator,showManualMapping,exportPreferences,selectedAnalysisFileNames};
   const sessionsRef = useRef(new Map());
-  const [sessionMessage,setSessionMessage] = useState("");
+  const [sessionMessage, setSessionMessage] = useState("");
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [includeParticipantData, setIncludeParticipantData] = useState(false);
+  const sessionInputRef = useRef(null);
+  const sessionOperationRef = useRef(false);
+  const latestSessionRef = useRef(null);
+  latestSessionRef.current = { uploadedFiles, settingsJson: JSON.stringify(sessionSettings), analysisLoading, previewLoading };
+  const registries = {
+    metrics: (metricRegistry.metrics || []).map(item => item.id),
+    algorithms: (algorithmRegistry.algorithms || []).map(item => item.id),
+    families: (analysisFamilyRegistry.families || []).map(item => item.id),
+  };
+  const ensureUnchanged = (snapshot) => {
+    const now = latestSessionRef.current;
+    if (now.uploadedFiles !== snapshot.uploadedFiles || now.settingsJson !== snapshot.settingsJson || now.analysisLoading || now.previewLoading) {
+      throw new Error("Recordings or settings changed during verification. Please try again; no configuration was applied.");
+    }
+  };
+  const clearSessionResults = () => {
+    resetPreviewAndResults(true);
+    setDataQuality(null);
+    setInitialQcByFile({});
+    setInitialQcErrorByFile({});
+    setInitialQcLoadingByFile({});
+    initialQcRequestedRef.current = new Set();
+  };
   const applySession = (settings, support, recordings) => {
-    for(const [key, setter] of Object.entries(sessionSetters)) if(Object.prototype.hasOwnProperty.call(settings,key)) setter(settings[key]);
+    for (const [key, setter] of Object.entries(sessionSetters)) if (Object.prototype.hasOwnProperty.call(settings,key)) setter(settings[key]);
     setUploadedFiles({...support,actigraphy:recordings});
-    setSelectedPreviewFile(settings.participantFileMode === "join" && recordings.length>1 ? JOINED_PARTICIPANT_KEY : fileSelectionKey(recordings[0],0));
+    setSelectedPreviewFile(settings.participantFileMode === "join" && recordings.length > 1 ? JOINED_PARTICIPANT_KEY : fileSelectionKey(recordings[0],0));
+    setSelectedLightPreviewFile("");
     setMaxUnlockedStep("9");
   };
-  const saveSessionFile = async () => {
-    if (!actigraphyFiles.length) return;
-    if (!window.confirm("The downloaded session contains support files and timestamps, which may be personal data. Store it securely. Continue?")) return;
-    try {const session=await makeSession(uploadedFiles,sessionSettings);downloadBlob(JSON.stringify(session),"ActiLab_session.json","application/json");setSessionMessage("Session downloaded. Keep it securely with the original recordings.");} catch(error) {setSessionMessage(error.message);}
+  // Inspect every recording independently, even in joined mode. Use the saved
+  // CSV mapping and signal configuration so the detected basis is comparable.
+  const inspectSettingsProfiles = async (recordings, settings, snapshot) => {
+    const profiles = [];
+    for (let index = 0; index < recordings.length; index += 1) {
+      ensureUnchanged(snapshot);
+      setSessionMessage(`Verifying recording ${index + 1} of ${recordings.length} (format, input frequency and activity basis)…`);
+      const formData = new FormData();
+      formData.append("file", recordings[index]);
+      formData.append("activityMapping", settings.activityMapping);
+      formData.append("activitySignalSettings", JSON.stringify(settings.activitySignalSettings));
+      formData.append("csvMapping", JSON.stringify(settings.showManualMapping ? settings.csvMapping : {}));
+      formData.append("csvSeparator", settings.csvSeparator);
+      const qc = await runBackgroundFormJob({path:"api/jobs/qc/initial", formData, jobId:createRequestId()});
+      ensureUnchanged(snapshot);
+      profiles.push(profileFromQc(recordings[index], qc));
+    }
+    return profiles;
   };
-  const importSessionFile = async file => {
-    if(!file) return;
-    try {const restored=await restoreSession(JSON.parse(await file.text()),actigraphyFiles);resetPreviewAndResults(true);setInitialQcByFile({});initialQcRequestedRef.current=new Set();applySession(restored.settings,restored.files,actigraphyFiles);setSessionMessage("Session restored. Regenerate QC and results as needed.");} catch(error) {setSessionMessage(error.message);}
+  const runSessionOperation = async operation => {
+    if (sessionOperationRef.current || analysisLoading || previewLoading || !actigraphyFiles.length) return;
+    sessionOperationRef.current = true;
+    setSessionBusy(true);
+    const snapshot = latestSessionRef.current;
+    try { await operation(snapshot); }
+    catch (error) { setSessionMessage(error?.message || "Could not process the settings file."); }
+    finally { sessionOperationRef.current = false; setSessionBusy(false); }
   };
+  const saveSessionFile = () => runSessionOperation(async snapshot => {
+    if (includeParticipantData) {
+      if (!window.confirm("Include participant-specific timestamps, file identifiers, diaries, masks and other support files in an unencrypted download? Store it securely and use it only with the original recordings.")) return;
+      const session = await makeSession(uploadedFiles, sessionSettings, registries);
+      ensureUnchanged(snapshot);
+      downloadBlob(JSON.stringify(session,null,2),"ActiLab_session.json","application/json");
+      setSessionMessage("Full session downloaded. Keep it securely with the original recordings.");
+    } else {
+      const formats = new Set(actigraphyFiles.map(recordingFormat));
+      if (formats.size !== 1) throw new Error("A reusable settings file requires recordings of the same format and input frequency. Save separate protocols for different formats.");
+      const profiles = await inspectSettingsProfiles(actigraphyFiles, sessionSettings, snapshot);
+      const preset = makePreset(sessionSettings, profiles, registries);
+      ensureUnchanged(snapshot);
+      if ((preset.manualWindowOmitted || preset.omittedMetricStarts) && !window.confirm("Portable settings omit absolute analysis windows and participant-specific metric start dates. The exported protocol will use whole-file mode if manual windows were selected, and omitted metric starts will reset. Continue?")) { setSessionMessage("Settings download cancelled."); return; }
+      downloadBlob(JSON.stringify(preset,null,2),"ActiLab_analysis_settings.json","application/json");
+      setSessionMessage(`Reusable analysis settings downloaded (${preset.compatibility.format.toUpperCase()}, ${Number(preset.compatibility.rate_hz.toPrecision(6))} Hz ${preset.compatibility.rate_kind === "native" ? "native" : "input epoch"}). Participant-specific files and intervals were omitted.${preset.manualWindowOmitted ? " Manual analysis windows were omitted; whole-file mode will be restored." : ""}${preset.omittedMetricStarts ? " Absolute metric start dates were omitted." : ""}`);
+    }
+  });
+  const importSessionFile = file => runSessionOperation(async snapshot => {
+    if (!file) return;
+    setSessionMessage("Reading and validating configuration…");
+    const document = JSON.parse(await file.text());
+    ensureUnchanged(snapshot);
+    if (document?.schema === PRESET_SCHEMA) {
+      const preset = readPreset(document, registries);
+      if (actigraphyFiles.some(recording => recordingFormat(recording) !== preset.compatibility.format)) throw new Error("Recording format differs from the saved protocol. No settings were applied.");
+      const profiles = await inspectSettingsProfiles(actigraphyFiles, preset.settings, snapshot);
+      requireCompatible(preset.compatibility, profiles);
+      ensureUnchanged(snapshot);
+      const unknownUnits = !preset.compatibility.activity_unit || !preset.compatibility.source_unit && preset.compatibility.representation === "raw_xyz" || preset.compatibility.reader === "tabular_mapped";
+      const countBased = ["choi", "troiano"].includes(preset.settings.activitySignalSettings.nonwearMethod);
+      if ((unknownUnits || countBased) && !window.confirm("Format, frequency and detected activity basis match. The physical activity units or count calibration cannot be independently verified by ActiLab. Confirm the new recordings use the same units and compatible activity representation/counts before loading.")) {
+        setSessionMessage("Settings not applied. Verify the input units and count representation first."); return;
+      }
+      if (preset.settings.participantFileMode !== participantFileMode && Object.values(supportFileSettings).some(value => value?.manualIntervals?.length) && !window.confirm("The saved protocol changes separate/joined recording mode. Review existing file-specific manual intervals before analysis. Continue?")) { setSessionMessage("Settings load cancelled."); return; }
+      const settings = mergePortableSettings(preset.settings, sessionSettings);
+      ensureUnchanged(snapshot);
+      clearSessionResults();
+      // Keep the new participant's own support files, intervals and selection.
+      applySession(settings, uploadedFiles, actigraphyFiles);
+      setSessionMessage(`Settings loaded: ${preset.compatibility.format.toUpperCase()}, ${Number(preset.compatibility.rate_hz.toPrecision(6))} Hz, ${preset.settings.activityMapping.toUpperCase()}, ${preset.settings.activitySignalSettings.epochSeconds || 30}s requested epoch, ${preset.settings.activitySignalSettings.nonwearMethod || "van_hees"}, ${preset.settings.selectedAlgorithm || "no sleep algorithm"}. Current participant support files were retained. Review them and regenerate QC/results.${preset.manualWindowOmitted ? " Saved manual analysis windows were omitted; reselect any needed windows." : ""}${preset.omittedMetricStarts ? " Absolute metric start dates were omitted; review those metric parameters." : ""}`);
+    } else {
+      const restored = await restoreSession(document, actigraphyFiles, registries);
+      ensureUnchanged(snapshot);
+      if (!window.confirm("Restore this full session, replacing the current support files and participant-specific intervals?")) { setSessionMessage("Session restoration cancelled."); return; }
+      clearSessionResults();
+      applySession(restored.settings, restored.files, actigraphyFiles);
+      setSessionMessage("Full session restored, including participant-specific attachments and intervals. Regenerate QC and results as needed.");
+    }
+  });
 
   const handleActigraphyFilesChange = (files) => {
     const previousKey=recordingSignature(actigraphyFiles), nextKey=recordingSignature(files);
     if (actigraphyFiles.length) sessionsRef.current.set(previousKey,{settings:sessionSettings,files:uploadedFiles});
     const cached=sessionsRef.current.get(nextKey);
+    if (previousKey !== nextKey) setSessionMessage(files.length ? "New recording selection. Re-load a saved protocol to verify compatibility for these files." : "");
     if(files.length && cached) {
       resetPreviewAndResults(true);setInitialQcByFile({});setInitialQcErrorByFile({});setInitialQcLoadingByFile({});initialQcRequestedRef.current=new Set();
-      applySession(cached.settings,cached.files,files);return;
+      applySession(cached.settings,cached.files,files);setSessionMessage("Previous in-memory session restored for this recording selection.");return;
     }
     // Different recording: keep general analysis preferences, never reuse another participant's support files or intervals.
+    setMetricOverrides(previous => Object.fromEntries(Object.entries(previous).map(([id,params]) => [id, typeof params?.start === "string" && !/^(?:[0-2]?\d:[0-5]\d(?::[0-5]\d)?|AonT|AoffT)$/i.test(params.start.trim()) ? {...params,start:null} : params])));
     setSupportFileSettings(prev=>({...prev,startStop:{...prev.startStop,manualIntervals:[]},masking:{...prev.masking,manualIntervals:[]},sleepDiary:{...prev.sleepDiary,manualIntervals:[]}}));
     // Never carry previously enabled raw preprocessing into an unsupported
     // upload, including when the user replaces a raw recording with CSV/counts.
@@ -1260,6 +1359,7 @@ export default function Dashboard() {
   };
 
   const handleGenerateResults = async () => {
+    if (sessionOperationRef.current) { setSessionMessage("Finish the settings verification before running analysis."); return; }
     const selectedFilesForRun = selectedAnalysisFiles;
     if (!selectedFilesForRun.length) {
       setAnalysisError("Select at least one file to analyze.");
@@ -2023,6 +2123,8 @@ export default function Dashboard() {
       <ExportPanel
         title={appConfig.panels.export.title}
         exportRegistry={exportRegistry}
+        exportPreferences={exportPreferences}
+        onExportPreferencesChange={setExportPreferences}
         multiFileResults={multiFileResults}
         onDownloadProcessedActivity={handleDownloadProcessedActivity}
         processedActivityDownloadState={processedActivityDownloadState}
@@ -2092,9 +2194,20 @@ export default function Dashboard() {
               >
                 Terms of Use
               </button>
-              <button type="button" disabled={!actigraphyFiles.length} onClick={saveSessionFile}>Save analysis session</button>
-              <label style={{cursor:"pointer",border:"1px solid #cbd5e1",padding:"10px",borderRadius:12}}>Restore analysis session<input type="file" accept=".json" hidden onChange={e=>{void importSessionFile(e.target.files?.[0]);e.target.value="";}} /></label>
-              {sessionMessage && <div role="status" style={{width:"100%",textAlign:"center",fontSize:13}}>{sessionMessage}</div>}
+              <div style={{width:"100%", maxWidth:760, border:"1px solid #cbd5e1", background:"#f8fafc", borderRadius:14, padding:14, display:"grid", gap:10, textAlign:"left"}}>
+                <strong>Analysis settings</strong>
+                <div style={{fontSize:13,color:"#475569",lineHeight:1.5}}>Reuse algorithms, preprocessing, QC and metrics across recordings with matching formats, input frequencies and activity representations. Upload the recording(s) first. Compatibility checks use the server's Initial QC and may require processing each file again.</div>
+                <label style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13}}>
+                  <input type="checkbox" checked={includeParticipantData} disabled={sessionBusy} onChange={e=>setIncludeParticipantData(e.target.checked)} />
+                  <span>Include participant-specific information (diaries, masks, start/stop times, manual analysis intervals and support files). Optional; full sessions require the original recording selection and may contain sensitive data.</span>
+                </label>
+                <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
+                  <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading} onClick={saveSessionFile}>{includeParticipantData ? "Download full analysis session" : "Download analysis settings"}</button>
+                  <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading} onClick={()=>sessionInputRef.current?.click()}>Load analysis settings / session</button>
+                  <input ref={sessionInputRef} type="file" accept=".json,application/json" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value="";void importSessionFile(file);}} />
+                </div>
+                {sessionMessage && <div role="status" aria-live="polite" style={{fontSize:13,lineHeight:1.5,overflowWrap:"anywhere"}}>{sessionMessage}</div>}
+              </div>
               <button
                 type="button"
                 onClick={() => setDocumentationOpen((value) => !value)}

@@ -283,12 +283,28 @@ def _detected_wear_mask(raw: Any, index: pd.DatetimeIndex) -> Optional[pd.Series
 
 
 def _nonwear_details(raw: Any, detected_available: bool) -> dict:
+    """Report detector execution separately from whether it found non-wear."""
     info = getattr(raw, "_ui_nonwear_summary", None) or {}
-    if info.get("windows_checked"):
-        return {k: v for k, v in info.items() if k != "nonwear_intervals"}
-    if detected_available:
-        return {"method": "native_or_uploaded_reader_wear_mask", "limitations": "Reader mask semantics depend on input format."}
-    return {"method": "unavailable", "limitations": "Requires sufficient triaxial native g-unit samples for the selected window, compatible original activity counts, or a trusted wear mask. Detection may also have been disabled."}
+    details = {k: v for k, v in info.items() if k != "nonwear_intervals"}
+    intervals = getattr(raw, "_ui_nonwear_intervals", []) or []
+    checked = int(info.get("windows_checked") or 0)
+    if checked:
+        status = "detected" if intervals else "completed_no_nonwear"
+    elif info.get("method") == "none":
+        status = "disabled"
+    elif info and not info.get("unavailable_reason"):
+        status = "insufficient_coverage"
+    else:
+        status = "unavailable"
+    details.update(status=status, windows_checked=checked,
+                   interval_count=len(intervals), detected_mask_available=bool(detected_available))
+    if not info:
+        details["method"] = "native_or_uploaded_reader_wear_mask" if detected_available else "unavailable"
+    if status == "insufficient_coverage":
+        details["unavailable_reason"] = "No eligible detection windows had sufficient recorded samples. Inspect native sampling rate, gaps and recording duration."
+    elif status == "unavailable":
+        details.setdefault("unavailable_reason", "No compatible detector output; requires raw XYZ or suitable original activity counts.")
+    return details
 
 
 def _native_sampling_rate(raw: Any) -> Optional[float]:
@@ -366,6 +382,7 @@ def _quality_window_table(
     frequency: pd.Timedelta,
     minimum_valid_hours: float,
     mode: str = DEFAULT_VALID_DAY_WINDOW_MODE,
+    detected_wear: Optional[pd.Series] = None,
 ) -> Tuple[list[dict], pd.Series, list[pd.Timestamp]]:
     """Summarize coverage and construct the validity mask for 24-hour windows.
 
@@ -376,7 +393,8 @@ def _quality_window_table(
 
     mode = mode if mode in VALID_DAY_WINDOW_MODES else DEFAULT_VALID_DAY_WINDOW_MODE
     raw_recorded = series.notna() & np.isfinite(series)
-    detected_nonwear = raw_recorded & ~native_wear
+    detected_nonwear = raw_recorded & ~(detected_wear if detected_wear is not None else native_wear)
+    excluded_nonwear = raw_recorded & ~native_wear
     manually_masked = raw_recorded & native_wear & ~manual_wear
     analyzable = raw_recorded & native_wear & manual_wear
     epoch_hours = frequency.total_seconds() / 3600.0
@@ -389,6 +407,7 @@ def _quality_window_table(
         in_window = (series.index >= window_start) & (series.index < window_stop)
         recorded_hours = _rounded_hours(int(raw_recorded.loc[in_window].sum()), epoch_hours)
         nonwear_hours = _rounded_hours(int(detected_nonwear.loc[in_window].sum()), epoch_hours)
+        excluded_nonwear_hours = _rounded_hours(int(excluded_nonwear.loc[in_window].sum()), epoch_hours)
         manual_hours = _rounded_hours(int(manually_masked.loc[in_window].sum()), epoch_hours)
         analyzable_hours = _rounded_hours(int(analyzable.loc[in_window].sum()), epoch_hours)
         missing_hours = round(max(0.0, 24.0 - recorded_hours), 4)
@@ -422,6 +441,7 @@ def _quality_window_table(
                 "recorded_hours": recorded_hours,
                 "recording_gap_hours": missing_hours,
                 "detected_nonwear_hours": nonwear_hours,
+                "excluded_nonwear_hours": excluded_nonwear_hours,
                 "manual_mask_hours": manual_hours,
                 "analyzable_hours": analyzable_hours,
                 "N_valid_hours": analyzable_hours,
@@ -564,6 +584,7 @@ def apply_data_quality_control(raw: Any, support_settings: Optional[dict] = None
         frequency=frequency,
         minimum_valid_hours=settings["minimum_valid_hours_per_day"],
         mode=settings["valid_day_window_mode"],
+        detected_wear=detected_mask,
     )
     analysis_raw = _analysis_raw_with_mask(raw, regular, final_mask, frequency)
 
@@ -610,6 +631,7 @@ def apply_data_quality_control(raw: Any, support_settings: Optional[dict] = None
         "completely_missing_days": len(completely_missing_days),
         "recording_gap_hours": gap_hours,
         "detected_nonwear_hours": detected_nonwear_hours,
+        "excluded_nonwear_hours": round(sum(row["excluded_nonwear_hours"] for row in daily_rows), 4),
         "manual_mask_hours": manual_mask_hours,
         "detected_nonwear_available": detected_mask is not None,
         "nonwear_applied": bool(settings["respect_detected_nonwear"] and detected_mask is not None),

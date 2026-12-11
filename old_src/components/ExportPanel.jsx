@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { downloadBlob, downloadJson, rowsToCsv, summaryResultsToRows } from "../services/exportUtils";
 import { getAlgorithmLabel, getMetricLabel } from "../services/configUtils";
 import ProcessedActivityDownload from "./ProcessedActivityDownload";
@@ -12,10 +12,12 @@ export default function ExportPanel({
   metricRegistry, algorithmRegistry, analysisConfig, selectedAlgorithm,
   analysisMode, supportFileSummary, dataQuality, lightResults = {},
   multiFileResults = [], onDownloadProcessedActivity = () => {},
-  processedActivityDownloadState = {},
+  processedActivityDownloadState = {}, exportPreferences = {daily:true, aggregate:true}, onExportPreferencesChange = () => {},
 }) {
-  const [dailySelected, setDailySelected] = useState(true);
-  const [aggregateSelected, setAggregateSelected] = useState(true);
+  const dailySelected = exportPreferences.daily;
+  const aggregateSelected = exportPreferences.aggregate;
+  const setDailySelected = daily => onExportPreferencesChange(previous => ({...previous,daily}));
+  const setAggregateSelected = aggregate => onExportPreferencesChange(previous => ({...previous,aggregate}));
   const enabledExports = (exportRegistry?.exports ?? []).filter((item) => item.enabled && ["csv_summary", "json_full"].includes(item.id));
   const selectedAlgorithmLabel = getAlgorithmLabel(algorithmRegistry, selectedAlgorithm);
   const completed = useMemo(() => multiFileResults.filter((row) => ["completed", "completed_with_warnings"].includes(row.status)), [multiFileResults]);
