@@ -298,6 +298,14 @@ def count_nonwear_intervals(series: pd.Series, method: str, epoch_seconds: float
 def select_nonwear(raw, settings, mapping):
     """Select one estimator; imported/device wear masks remain separate."""
     method=(settings or {}).get('nonwear_method',(settings or {}).get('nonwearMethod','van_hees'))
+    if getattr(raw, "_ui_consumer_activity_proxy", False) and method != "none":
+        if method in {"choi", "troiano"}:
+            raise ValueError("Count-based non-wear detection is not supported for consumer activity classifications.")
+        raw._ui_nonwear_summary = {"method": method, "windows_checked": 0, "nonwear_intervals": [],
+            "unavailable_reason": "Consumer wearable proxy does not include raw acceleration or a validated wear indicator."}
+        raw._ui_nonwear_intervals = []
+        return raw
+
     if method in {'van_hees', 'actipy_inspired'}:
         existing = getattr(raw, '_ui_nonwear_summary', None) or {}
         compatible = existing.get('method') == ActipyInspiredNonwear.method if method == 'actipy_inspired' else bool(existing) and existing.get('method') not in {ActipyInspiredNonwear.method, 'none', 'choi', 'troiano', 'actipy_inspired'}

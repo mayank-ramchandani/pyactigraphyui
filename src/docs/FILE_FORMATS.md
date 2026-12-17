@@ -68,3 +68,7 @@ Confirm the channel and units before setting light thresholds. Supported files m
 ## Large recordings
 
 Large raw files can take longer to upload, preview, and analyse. Keep the browser page open during processing and avoid starting multiple large runs at the same time. When a large file repeatedly fails, record the file format, file size, workflow step, request ID, and exact error before submitting feedback.
+
+## Garmin and Fitbit consumer wearable exports
+
+See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for the local converter, prepared binary activity proxies, data-quality checks, and limitations. Raw XYZ is not recovered from these archives.

@@ -65,3 +65,7 @@ After at least one actigraphy file is uploaded, Steps 2–9 can be opened direct
 - **Warning:** processing continued, but the result or data quality requires review.
 
 Last updated: **2026-11-12**.
+
+## Garmin and Fitbit consumer wearable exports
+
+See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for the local converter, prepared binary activity proxies, data-quality checks, and limitations. Raw XYZ is not recovered from these archives.

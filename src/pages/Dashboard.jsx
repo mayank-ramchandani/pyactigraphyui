@@ -1020,8 +1020,16 @@ export default function Dashboard() {
         ? { ...previous, rawSignal: { ...previous.rawSignal, enabled: false } }
         : previous);
     }
+    const consumerProxySelection = files.some((file) => /^(fitbit|garmin)_activity_proxy(?:_[^.]+)?\.csv$/i.test(file.name));
+    if (consumerProxySelection) {
+      setActivityMapping("original");
+      setPreviewActivityMapping("original");
+      setParticipantFileMode("separate");
+      setActivitySignalSettings(previous => ({ ...previous, epochSeconds: 60, nonwearMethod: "none", countInputConfirmed: false,
+        rawSignal: { ...previous.rawSignal, enabled: false } }));
+    }
     setUploadedFiles({actigraphy:files,masking:[],sleepDiary:[],startStop:[],light:[],temperature:[]});
-    setSelectedPreviewFile(participantFileMode === "join" && (files?.length || 0) > 1 ? JOINED_PARTICIPANT_KEY : (files?.[0] ? fileSelectionKey(files[0], 0) : ""));
+    setSelectedPreviewFile(!consumerProxySelection && participantFileMode === "join" && (files?.length || 0) > 1 ? JOINED_PARTICIPANT_KEY : (files?.[0] ? fileSelectionKey(files[0], 0) : ""));
     setSelectedLightPreviewFile("");
     setSelectedAnalysisFileNames((files || []).map((file) => file.name));
     setInitialQcByFile({});

@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 import pandas as pd
+from .tabular_timestamps import parse_tabular_timestamps
 import pyActigraphy
 
 from .activity_mapping import attach_mapping_metadata, mapping_metadata, normalize_activity_mapping
@@ -60,6 +61,7 @@ COMMON_TIMESTAMP_COLUMNS = [
 ]
 
 COMMON_ACTIVITY_COLUMNS = [
+    "consumer_activity_proxy",
     "PIM",
     "TAT",
     "ZCM",
@@ -765,7 +767,7 @@ def detect_csv_mapping(df: pd.DataFrame) -> Dict[str, Any]:
         "activity_col": _choose_preferred_column(
             cols,
             [
-                "PIM", "TAT", "ZCM", "Atividade", "Activity", "activity",
+                "consumer_activity_proxy", "PIM", "TAT", "ZCM", "Atividade", "Activity", "activity",
                 "VM", "Axis1", "Aktivität", "Activité", "PAXMTSH", "PAXMTSM",
             ],
             COMMON_ACTIVITY_COLUMNS + ["Activité", "PAXMTSH", "PAXMTSM"],
@@ -852,7 +854,7 @@ def load_custom_tabular(
     else:
         time_source = timestamp_col
 
-    work[time_source] = pd.to_datetime(work[time_source], errors="coerce", dayfirst=True)
+    work[time_source] = parse_tabular_timestamps(work[time_source])
     work = work.dropna(subset=[time_source]).sort_values(time_source)
 
     out = pd.DataFrame(index=pd.DatetimeIndex(work[time_source]))
@@ -864,6 +866,17 @@ def load_custom_tabular(
     elif require_activity:
         raise ValueError("Select an activity column for this actigraphy file.")
 
+    if activity_col == "consumer_activity_proxy":
+        # A binary activity classification is not calibrated acceleration or
+        # additive accelerometer counts; preserve its distinct provenance.
+        bad = out["activity"].dropna()[~out["activity"].dropna().isin([0, 1])]
+        if not bad.empty:
+            raise ValueError("consumer_activity_proxy must contain only 0, 1 or missing values.")
+        out.attrs["consumer_activity_proxy"] = True
+        if "observation_status" in work.columns:
+            statuses = work["observation_status"].astype(str).str.lower()
+            out.attrs["consumer_observed_rows"] = int(statuses.eq("observed").sum())
+            out.attrs["consumer_inferred_rows"] = int(statuses.eq("inferred").sum())
     light_columns = _detect_light_column_map(list(work.columns))
     if light_col:
         if light_col not in work.columns:
@@ -894,7 +907,10 @@ def load_custom_tabular(
         "temperature_col": temperature_col,
         "nonwear_col": nonwear_col,
     }
-    out = out.dropna(how="all")
+    if not out.attrs.get("consumer_activity_proxy"):
+        out = out.dropna(how="all")
+    # Keep the full explicit minute grid (including boundary missing values)
+    # for consumer device exports.
     return out
 
 
@@ -996,6 +1012,14 @@ def build_baseraw_from_dataframe(
             "light_channels": list(channels.keys()),
         },
     )
+
+    if df.attrs.get("consumer_activity_proxy"):
+        if pd.Timedelta(work.index.freq) != pd.Timedelta(minutes=1):
+            raise ValueError("Consumer wearable activity proxies require a regular 60-second grid.")
+        raw._ui_consumer_activity_proxy = True
+        raw.metadata.update({"consumer_activity_proxy": True,
+            "consumer_observed_rows": df.attrs.get("consumer_observed_rows"),
+            "consumer_inferred_rows": df.attrs.get("consumer_inferred_rows")})
 
     if "nonwear" in work.columns:
         source_column = str(df.attrs.get("nonwear_source_column", "nonwear"))

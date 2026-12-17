@@ -25,6 +25,7 @@ import FeedbackButton from "../components/FeedbackButton";
 import DocumentationPanel from "../components/DocumentationPanel";
 import TermsOfUseContent from "../components/TermsOfUseContent";
 import BrandLogo from "../components/BrandLogo";
+import { InfoBubble } from "../components/RawSignalProcessingPanel";
 
 import {
   getDefaultAlgorithm,
@@ -2187,34 +2188,41 @@ export default function Dashboard() {
                   Guided 10-step actigraphy workflow covering preprocessing, activity estimation, cleaning, sleep-wake classification, other sensors, analysis, results, and export.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setTermsOpen(true)}
-                style={{ padding: "10px 14px", borderRadius: 12, background: "white", color: "#0f172a", border: "1px solid #cbd5e1", cursor: "pointer", fontWeight: 700 }}
-              >
-                Terms of Use
-              </button>
-              <div style={{width:"100%", maxWidth:760, border:"1px solid #cbd5e1", background:"#f8fafc", borderRadius:14, padding:14, display:"grid", gap:10, textAlign:"left"}}>
-                <strong>Analysis settings</strong>
-                <div style={{fontSize:13,color:"#475569",lineHeight:1.5}}>Reuse algorithms, preprocessing, QC and metrics across recordings with matching formats, input frequencies and activity representations. Upload the recording(s) first. Compatibility checks use the server's Initial QC and may require processing each file again.</div>
-                <label style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13}}>
-                  <input type="checkbox" checked={includeParticipantData} disabled={sessionBusy} onChange={e=>setIncludeParticipantData(e.target.checked)} />
-                  <span>Include participant-specific information (diaries, masks, start/stop times, manual analysis intervals and support files). Optional; full sessions require the original recording selection and may contain sensitive data.</span>
-                </label>
-                <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
+              <section className="analysis-settings-panel" aria-labelledby="analysis-settings-title">
+                <div className="analysis-settings-heading">
+                  <h2 id="analysis-settings-title">Analysis settings</h2>
+                  <InfoBubble text="Reuse algorithms, preprocessing, QC and metrics across recordings with matching formats, input frequencies and activity representations. Upload the recording(s) first. Compatibility checks use the server's Initial QC and may require processing each file again." />
+                </div>
+                <div className="analysis-settings-participant">
+                  <label>
+                    <input type="checkbox" checked={includeParticipantData} disabled={sessionBusy} onChange={e=>setIncludeParticipantData(e.target.checked)} />
+                    <span>Include participant-specific information</span>
+                  </label>
+                  <InfoBubble text="Optional. Include diaries, masks, start/stop times, manual analysis intervals and support files. Full sessions require the original recording selection and may contain sensitive, unencrypted data. Leave unchecked to save a reusable analysis protocol without participant-specific information." />
+                </div>
+                <div className="analysis-settings-actions">
                   <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading} onClick={saveSessionFile}>{includeParticipantData ? "Download full analysis session" : "Download analysis settings"}</button>
                   <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading} onClick={()=>sessionInputRef.current?.click()}>Load analysis settings / session</button>
                   <input ref={sessionInputRef} type="file" accept=".json,application/json" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value="";void importSessionFile(file);}} />
                 </div>
-                {sessionMessage && <div role="status" aria-live="polite" style={{fontSize:13,lineHeight:1.5,overflowWrap:"anywhere"}}>{sessionMessage}</div>}
+                {sessionMessage && <div role="status" aria-live="polite" className="analysis-settings-status">{sessionMessage}</div>}
+              </section>
+              <div className="analysis-settings-links">
+                <button
+                  type="button"
+                  onClick={() => setTermsOpen(true)}
+                  style={{ padding: "10px 14px", borderRadius: 12, background: "white", color: "#0f172a", border: "1px solid #cbd5e1", cursor: "pointer", fontWeight: 700 }}
+                >
+                  Terms of Use
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocumentationOpen((value) => !value)}
+                  style={{ padding: "10px 14px", borderRadius: 12, background: documentationOpen ? "#0f172a" : "white", color: documentationOpen ? "white" : "#0f172a", border: "1px solid #cbd5e1", cursor: "pointer", fontWeight: 700 }}
+                >
+                  {documentationOpen ? "Close Documentation" : "Documentation"}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setDocumentationOpen((value) => !value)}
-                style={{ padding: "10px 14px", borderRadius: 12, background: documentationOpen ? "#0f172a" : "white", color: documentationOpen ? "white" : "#0f172a", border: "1px solid #cbd5e1", cursor: "pointer", fontWeight: 700 }}
-              >
-                {documentationOpen ? "Close Documentation" : "Documentation"}
-              </button>
             </div>
 
             {ENABLE_AUTH_RUNS && (
