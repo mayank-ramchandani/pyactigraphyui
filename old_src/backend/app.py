@@ -443,6 +443,7 @@ def version():
             "background_light_analysis_jobs": True,
             "consumer_wearable_import": True,
             "consumer_wearable_import_preflight": True,
+            "consumer_sensor_analysis": True,
         },
         "runtime": job_runtime_info(),
     }

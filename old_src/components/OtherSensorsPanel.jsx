@@ -3,6 +3,7 @@ import React from "react";
 import PreviewPanel from "./PreviewPanel";
 import LightRGBPanel from "./LightRGBPanel";
 import LightMetricsPanel from "./LightMetricsPanel";
+import ConsumerSensorsPanel from "./ConsumerSensorsPanel";
 
 const auxiliarySensorExtensions = ".csv,.csv.gz,.ods,.xls,.xlsx,.txt,.bin,.gt3x";
 
@@ -63,13 +64,15 @@ export default function OtherSensorsPanel({
   setLightMetricSettings = () => {},
   lightSourceMessage = "",
   onLightInspection = () => {},
+  consumerImportReports = [],
+  buildApiUrl,
 }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div style={{ background: "white", border: "1px solid #e2e8f0", borderRadius: 20, padding: 20 }}>
         <h2 style={{ marginTop: 0, marginBottom: 8 }}>{title}</h2>
         <p style={{ color: "#64748b", marginTop: 0, marginBottom: 16, lineHeight: 1.55 }}>
-          Inspect light data embedded in the actigraphy recording or attach a separate light file. Temperature and additional sensor files can be attached for provenance, but their analysis is reserved for a future version.
+          Inspect embedded or separate light data. For consumer exports imported on Step 1, review supported physiological streams below. Separate generic sensor attachments are for provenance only.
         </p>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
           <UploadCard
@@ -89,6 +92,8 @@ export default function OtherSensorsPanel({
           />
         </div>
       </div>
+
+      <ConsumerSensorsPanel reports={consumerImportReports} apiUrl={buildApiUrl} />
 
       <PreviewPanel {...previewProps} />
 

@@ -26,9 +26,9 @@ imply raw accelerometry.
    Do not mix these exports with ordinary actigraphy files in one selection.
 4. ActiLab uploads the archive to its backend and starts a background conversion
    job (not browser-local computation). It identifies the supported vendor
-   schema, decodes only the activity-related records needed for analysis,
+   schema, decodes allowlisted activity and physiological streams,
    constructs an explicit one-minute grid and produces an activity CSV and
-   daily coverage CSV. The webpage automatically retrieves the two files.
+   daily coverage CSV. It also builds daily sensor summaries and a downloadable ZIP of allowlisted native sensor CSVs. The webpage automatically retrieves the activity and coverage files.
    No manual extraction, installation, column mapping, or CSV re-upload is
    necessary. The generated activity file replaces the original archive in the
    selected-recordings list, and is reused for QC, preview, masking, analysis
@@ -45,6 +45,7 @@ imply raw accelerometry.
    non-wear estimation, re-binarization with device-count thresholds, resampling to a finer epoch, or manufacturer-sleep
    scoring. The existing daily validity and minimum consecutive-day rules
    apply; the default 16-hour threshold is not automatically reduced.
+7. On Step 8, choose a recording and any detected consumer sensor; select a descriptive metric and inspect its separate coverage. Download the sensor ZIP for native streams and the daily summary CSV. Sensor analysis is independent of Step 9 activity results.
 
 **Online limits:** 100 MiB per uploaded archive or FIT file, 512 MiB expanded
 archive content, 128 MiB per archive member and aggregate Garmin FIT data,
@@ -57,11 +58,11 @@ conversion or obtain an export covering a shorter date range.
 location and health information, even if the filename is anonymous. Only
 upload exports you are authorized to process and that satisfy institutional
 de-identification requirements. The online conversion reads allowlisted
-activity-related records only. Temporary conversion files and the original
+activity and sensor/summary fields only. Temporary conversion files and the original
 archive are deleted after the job finishes (also on handled failures); the
-generated activity/coverage artifacts and job data follow ActiLab's existing
+generated activity/coverage/sensor artifacts and job data follow ActiLab's existing
 retention policy of at most 30 days. Unexpected service interruption may
-require retention cleanup. The activity CSV and reports remain sensitive
+require retention cleanup. The derived sensor CSVs, activity CSV and reports remain sensitive
 health data. If account exports cannot be adequately de-identified, use the
 local converter instead and upload only the prepared activity CSV.
 
@@ -131,7 +132,7 @@ The shared converter recognizes Google Takeout `Physical Activity_GoogleData` CS
 folders. In local mode, it exports separately timestamped activity classifications, steps,
 heart rate, active energy, distance, live pace, micro-stillness, temperature,
 HRV and oxygen saturation where present, and manufacturer sleep-session and
-stage records. It does not calculate new physiological metrics from them.
+stage records, plus daily vendor HRV, respiratory, sleep temperature, and oxygen saturation summaries. It computes descriptive sensor summaries without re-estimating vendor physiological metrics.
 The main `fitbit_activity_proxy.csv` maps **recorded** sedentary classifications
 to 0, and recorded light/moderate/very-active classifications to 1. All
 unclassified minutes are missing; positive-only step files are **not** filled
@@ -143,7 +144,7 @@ constructs and should not be treated as accelerometer counts.
 
 The converter reads FIT binary headers and monitoring messages in a standard
 Garmin Connect export (including nested UploadedFiles ZIP) or individual wellness FIT file. In local mode it exports
-activity-type/intensity codes, valid heart rate, encoded cumulative cycle
+activity-type/intensity codes, valid heart rate, respiration and stress estimates, encoded cumulative cycle
 counter values, sleep level codes where present, and selected JSON daily and
 sleep summaries. Encoded cycle counters are retained, not assumed to be
 per-minute steps. The narrow FIT reader does not implement all Garmin SDK
@@ -189,10 +190,63 @@ https://forums.garmin.com/developer/fit-sdk/f/discussion/287708/what-does-intens
 6. Do not join Garmin and Fitbit or the observed and bounded variants into
    one recording. They are separate sensitivity analyses, not equivalent signals.
 
-Use the native sensor CSVs for additional standalone physiology analysis.
-The current ActiLab's Other Sensors step does not compute generic HR/HRV,
-temperature or oxygen-saturation metrics. No new raw signals are recovered
-from archives. For prospective raw data collection, Garmin Health SDK offers
+## Consumer sensor analysis (Step 8)
+
+Available streams are discovered from the archive, rather than assumed based on the brand.
+
+| Stream | Source/units | Analysis |
+|---|---|---|
+| Heart rate | Fitbit BPM or Garmin monitoring HR | Daily mean, median, minimum, maximum, sample SD of minute-mean BPM |
+| Heart rate variability | Fitbit reported RMSSD (ms) and vendor SD (ms) | Descriptive summaries of reported values; constant streams flagged, vendor SD is NOT necessarily SDNN |
+| Nightly HRV | Fitbit vendor daily RMSSD, deep-sleep RMSSD, non-REM heart rate and heartbeat-interval entropy | Daily descriptive summaries by logged timestamp; no raw HRV recomputation |
+| SpO2 | Fitbit intraday percent and vendor daily average | Descriptive summaries, quality limitations |
+| Temperature | Fitbit temperature in Celsius and vendor nightly skin temperature | Descriptive summaries, not core temperature |
+| Respiration | Garmin breaths/min, Fitbit vendor nightly breaths/min | Descriptive summaries |
+| Stress | Garmin vendor score 0–100 | Descriptive summaries only, not an HRV value |
+
+Garmin wellness FIT message 227 uses signed stress field 0 and timestamp field
+1; negative status codes are not observations. Message 297 uses signed field
+0 scaled by 100, timestamp 253; nonpositive and invalid codes are excluded.
+The converter records counts of FIT message types to aid investigation, without
+guessing the meaning of unknown fields. These two fields are documented in
+the FIT-derived profiles (https://ext-fit.hexdocs.pm/ExtFit.Profile.Messages.StressLevel.html
+and https://ext-fit.hexdocs.pm/ExtFit.Profile.Messages.RespirationRate.html).
+For broad model support and independent decoding validation use Garmin's
+official FIT SDK (https://developer.garmin.com/fit/get-the-sdk/).
+
+For each scalar stream, timestamps are parsed in UTC, missing/nonfinite/out-of-
+schema values excluded, duplicate identical readings collapsed, and conflicting
+values at the same instant excluded. Multiple readings within each minute are
+averaged; no interpolation or zero-filling. Mean, median, min/max, and sample
+SD (n−1; blank with fewer than two values) are calculated across observed minute
+means per calendar date and across the full observed stream. Daily vendor
+summary records are instead summarized as records, not counted as minutes;
+dates represent their logged timestamps, not assigned sleep nights.
+Dates without data between a stream's first and last timestamp have blank
+statistics. Constant streams are flagged in the UI because they may be
+placeholders. The daily sensor CSV includes the sensor ID, unit, kind,
+observed-minute or summary-record count, and descriptive metrics.
+
+These analyses do NOT apply the main activity masks, non-wear estimates,
+start/stop, sleep windows, or 16-hour valid-day rule. One sampled minute
+means at least one observation, not proof of continuous measurement or
+wear. HRV/SpO2 and nightly outputs are often available only intermittently.
+Review contact, off-wrist periods, artifacts, and vendor quality fields before
+research interpretation. In particular SD of averaged BPM is not HRV.
+Temperature is not necessarily core body temperature, and device SpO2/stress
+outputs are not clinical diagnostics. Vendor sleep/step/energy/distance and
+other selected contextual CSVs are included in the download where present,
+but not automatically scored as raw signals. Download within the existing job
+retention period; sensor analyses are not persisted in the portable settings
+or automatically merged into Step 9 or Step 10 exports.
+
+Future extensions: raw ECG or PPG / true beat-interval imports with documented
+artifact rejection, validated RR/NN interval windows, NeuroKit2 time-domain and
+frequency-domain HRV, PPG pulse-rate variability with distinct provenance,
+sleep-aligned and circadian physiology metrics, explicit sensor-window QC,
+and synchronized multimodal analyses. Never estimate RMSSD, SDNN, pNN50 or
+LF/HF from sampled BPM. See https://neuropsychology.github.io/NeuroKit/functions/hrv.html.
+No new raw signals are recovered from archives. For prospective raw data collection, Garmin Health SDK offers
 accelerometer streaming/logging for supported models subject to approval:
 https://developer.garmin.com/health-sdk/. Fitbit's documented intraday API
 offers finer-grained **processed** activity data:
@@ -209,3 +263,14 @@ added 3,853 inferred minutes (still 0 qualifying dates). These counts are
 coverage checks of example files, not validation of device algorithms or
 proof of wear. A successful conversion need not have enough data to compute
 all rhythm metrics.
+
+
+### UTC versus fixed UTC-05:00
+The example Fitbit file has 16 dates with at least 960 activity minutes in UTC
+(15 at UTC-05:00); Garmin observed intensity has none in either clock.
+Bounded Garmin reconstruction yields 2 qualifying UTC dates, 0 in UTC-05:00.
+Coverage depends on the actual date boundary, and reconstruction is inferred.
+Garmin's sample has 7,663 distinct HR minutes, 7,909 valid stress minutes and
+8,548 valid respiration minutes; these are independently available streams,
+not valid activity minutes. Garmin's FIT inventory includes records beyond
+activity and heart rate; the converter leaves unidentified fields untouched.

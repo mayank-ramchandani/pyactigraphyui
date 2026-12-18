@@ -56,3 +56,9 @@ test("404 errors identify the failing import stage", () => {
   assert.match(consumerImportErrorMessage(error,"CSV retrieval"),/CSV artifact/);
   assert.equal(consumerImportErrorMessage(error,"availability check"),"Not Found");
 });
+
+test("sensor artifact path must be an exact job-scoped wearable download", () => {
+  assert.equal(validateConsumerDownload("/api/jobs/abcd1234/consumer-wearable/sensors","sensors"),true);
+  assert.equal(validateConsumerDownload("/api/jobs/abcd1234/consumer-wearable/activity","sensors"),false);
+  assert.equal(validateConsumerDownload("https://example.org/api/jobs/abcd1234/consumer-wearable/sensors","sensors"),false);
+});

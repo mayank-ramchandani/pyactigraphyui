@@ -1,3 +1,10 @@
+# Consumer wearable sensor extension
+
+- Added independent scalar sensor availability, daily descriptive metrics and native sensor ZIP on Step 8.
+- Added Garmin stress and respiration FIT fields; Fitbit vendor daily/nightly physiological summary fields.
+- Preserved activity QC thresholds and explicit inferred/missing statuses; step 8 samples do not establish wear.
+- Added zero/constant-signal warnings and distinction between reported HRV and beat-interval-derived HRV.
+
 ## 2026-12-18 — Python 3.9 backend startup compatibility
 
 - Replaced incompatible PEP 604 union annotations with typing.Optional in the wearable upload route and four other backend modules. No changes to conversion algorithms or metric definitions.

@@ -64,7 +64,7 @@ export function convertedFileName(name, utcOffset, index = 0) {
 }
 
 export function validateConsumerDownload(url, kind) {
-  if (!["activity", "coverage"].includes(kind)) return false;
+  if (!["activity", "coverage", "sensors"].includes(kind)) return false;
   return new RegExp(`^/api/jobs/[A-Za-z0-9_-]{8,128}/consumer-wearable/${kind}$`).test(String(url || ""));
 }
 
