@@ -39,6 +39,8 @@ import { recordingSignature, makeSession, restoreSession, makePreset, readPreset
 import { downloadBlob, makeSafeFilename } from "../services/exportUtils";
 import { getRawSignalFileEligibility } from "../services/rawSignalEligibility";
 
+import { isConsumerProxy, convertedFileName, validateConsumerDownload, CONSUMER_UNSUPPORTED_METRICS } from "../services/consumerWearableImport";
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/";
 const ENABLE_AUTH_RUNS = import.meta.env.VITE_ENABLE_AUTH_RUNS === "true";
 const JOINED_PARTICIPANT_KEY = "__joined_participant__";
@@ -187,6 +189,10 @@ export default function Dashboard() {
     (analysisFamilyRegistry.families || []).filter((family) => !family.planned).map((family) => family.id)
   );
   const [fileError, setFileError] = useState("");
+  const [consumerImportBusy, setConsumerImportBusy] = useState(false);
+  const [consumerImportProgress, setConsumerImportProgress] = useState("");
+  const [consumerImportReports, setConsumerImportReports] = useState([]);
+  const consumerImportRef = useRef(false);
 
   const [previewLoaded, setPreviewLoaded] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -333,6 +339,7 @@ export default function Dashboard() {
   const [runHistoryRefresh, setRunHistoryRefresh] = useState(0);
 
   const actigraphyFiles = uploadedFiles.actigraphy || [];
+  const containsConsumerProxy = actigraphyFiles.some(isConsumerProxy);
   const lightFiles = uploadedFiles.light || [];
   const joinedParticipantMode = participantFileMode === "join" && actigraphyFiles.length > 1;
   const joinedParticipantLabel = joinedParticipantMode
@@ -440,10 +447,9 @@ export default function Dashboard() {
   }, [selectedFamilies]);
 
   const resolvedSelectedMetrics = useMemo(() => {
-    if (analysisScope === "family") return familyMetricIds;
-    if (analysisMode === "standard") return getDefaultSelectedMetrics(metricRegistry);
-    return selectedMetrics;
-  }, [analysisMode, analysisScope, familyMetricIds, selectedMetrics]);
+    const ids = analysisScope === "family" ? familyMetricIds : analysisMode === "standard" ? getDefaultSelectedMetrics(metricRegistry) : selectedMetrics;
+    return containsConsumerProxy ? ids.filter(id => !CONSUMER_UNSUPPORTED_METRICS.has(id)) : ids;
+  }, [analysisMode, analysisScope, familyMetricIds, selectedMetrics, containsConsumerProxy]);
 
   const resolvedAnalysisConfig = useMemo(
     () => ({
@@ -452,12 +458,12 @@ export default function Dashboard() {
         sharedRegistry: sharedParamRegistry,
         algorithmRegistry,
         analysisFamilyRegistry,
-        selectedMetrics,
-        selectedFamilies,
+        selectedMetrics: containsConsumerProxy ? selectedMetrics.filter(id => !CONSUMER_UNSUPPORTED_METRICS.has(id)) : selectedMetrics,
+        selectedFamilies: containsConsumerProxy ? selectedFamilies.filter(id => !["sleep", "fragmentation"].includes(id)) : selectedFamilies,
         analysisScope,
-        selectedAlgorithm,
-        sharedValues,
-        metricOverrides,
+        selectedAlgorithm: containsConsumerProxy ? null : selectedAlgorithm,
+        sharedValues: containsConsumerProxy ? { ...sharedValues, activity_binarize: false, activity_threshold: 0 } : sharedValues,
+        metricOverrides: containsConsumerProxy ? Object.fromEntries(metricRegistry.metrics.map(metric => [metric.id, { ...metricOverrides[metric.id], binarize: false, threshold: 0 }])) : metricOverrides,
         algorithmParams,
       }),
       sleepWindowSettings,
@@ -479,6 +485,7 @@ export default function Dashboard() {
       },
     }),
     [
+      containsConsumerProxy,
       selectedMetrics,
       selectedFamilies,
       analysisScope,
@@ -745,6 +752,7 @@ export default function Dashboard() {
   }, [currentStep, actigraphyFiles, joinedParticipantMode, joinedParticipantLabel, activityMapping, activitySignalSettings, showManualMapping, csvMapping, csvSeparator]);
 
   const goToStep = (stepId) => {
+    if (consumerImportRef.current) return;
     if (Number(stepId) <= Number(maxUnlockedStep)) {
       const resolvedStepId = String(stepId);
       setCurrentStep(resolvedStepId);
@@ -859,6 +867,7 @@ export default function Dashboard() {
   };
 
   const handleParticipantFileModeChange = (nextMode) => {
+    if (containsConsumerProxy && nextMode === "join") return;
     const resolvedMode = nextMode === "join" ? "join" : "separate";
     setParticipantFileMode(resolvedMode);
     if (resolvedMode === "join") {
@@ -916,6 +925,12 @@ export default function Dashboard() {
     initialQcRequestedRef.current = new Set();
   };
   const applySession = (settings, support, recordings) => {
+    if (recordings.some(isConsumerProxy)) {
+      settings = { ...settings, activityMapping: "original", previewActivityMapping: "original",
+        participantFileMode: "separate", showManualMapping: false, csvSeparator: ",", activityTransform: "none",
+        activitySignalSettings: { ...settings.activitySignalSettings, epochSeconds: 60,
+          nonwearMethod: "none", countInputConfirmed: false, rawSignal: { ...settings.activitySignalSettings?.rawSignal, enabled: false } } };
+    }
     for (const [key, setter] of Object.entries(sessionSetters)) if (Object.prototype.hasOwnProperty.call(settings,key)) setter(settings[key]);
     setUploadedFiles({...support,actigraphy:recordings});
     setSelectedPreviewFile(settings.participantFileMode === "join" && recordings.length > 1 ? JOINED_PARTICIPANT_KEY : fileSelectionKey(recordings[0],0));
@@ -1001,12 +1016,13 @@ export default function Dashboard() {
     }
   });
 
-  const handleActigraphyFilesChange = (files) => {
+  const handleActigraphyFilesChange = (files, { forceReset = false, keepConsumerReports = false } = {}) => {
+    if (!keepConsumerReports) setConsumerImportReports([]);
     const previousKey=recordingSignature(actigraphyFiles), nextKey=recordingSignature(files);
     if (actigraphyFiles.length) sessionsRef.current.set(previousKey,{settings:sessionSettings,files:uploadedFiles});
     const cached=sessionsRef.current.get(nextKey);
     if (previousKey !== nextKey) setSessionMessage(files.length ? "New recording selection. Re-load a saved protocol to verify compatibility for these files." : "");
-    if(files.length && cached) {
+    if(files.length && cached && !forceReset && !files.some(isConsumerProxy)) {
       resetPreviewAndResults(true);setInitialQcByFile({});setInitialQcErrorByFile({});setInitialQcLoadingByFile({});initialQcRequestedRef.current=new Set();
       applySession(cached.settings,cached.files,files);setSessionMessage("Previous in-memory session restored for this recording selection.");return;
     }
@@ -1020,8 +1036,15 @@ export default function Dashboard() {
         ? { ...previous, rawSignal: { ...previous.rawSignal, enabled: false } }
         : previous);
     }
-    const consumerProxySelection = files.some((file) => /^(fitbit|garmin)_activity_proxy(?:_[^.]+)?\.csv$/i.test(file.name));
+    const consumerProxySelection = files.some(isConsumerProxy);
+    if (!consumerProxySelection && containsConsumerProxy) {
+      setActivityMapping("auto");
+      setPreviewActivityMapping("auto");
+      setActivitySignalSettings(previous => ({ ...previous, epochSeconds: 30, nonwearMethod: "van_hees" }));
+    }
     if (consumerProxySelection) {
+      setActivityTransform("none");
+      setCsvSeparator(",");
       setActivityMapping("original");
       setPreviewActivityMapping("original");
       setParticipantFileMode("separate");
@@ -1038,7 +1061,7 @@ export default function Dashboard() {
     initialQcRequestedRef.current = new Set();
     resetPreviewAndResults();
 
-    if (files?.length && files.length === actigraphyFiles.length && files.every((f, i) => f.name === actigraphyFiles[i].name && f.size === actigraphyFiles[i].size && f.lastModified === actigraphyFiles[i].lastModified)) return;
+    if (!forceReset && !consumerProxySelection && files?.length && files.length === actigraphyFiles.length && files.every((f, i) => f.name === actigraphyFiles[i].name && f.size === actigraphyFiles[i].size && f.lastModified === actigraphyFiles[i].lastModified)) return;
     setShowManualMapping(false);
     setCsvMapping({
       timestamp_col: "",
@@ -1054,7 +1077,62 @@ export default function Dashboard() {
     setVisitedSteps(["1"]);
   };
 
+  const handleConsumerFilesImport = async (files, { utcOffset, garminMode }) => {
+    if (consumerImportRef.current || analysisLoading || previewLoading || sessionBusy) {
+      setFileError("Wait for current processing to finish before importing a wearable export.");
+      return;
+    }
+    consumerImportRef.current = true;
+    setConsumerImportBusy(true);
+    setFileError("");
+    try {
+      const results = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const source = files[i];
+        const label = `Export ${i + 1} of ${files.length}`;
+        setConsumerImportProgress(`${label}: uploading…`);
+        const formData = new FormData();
+        formData.append("file", source, /\.fit$/i.test(source.name) ? "wearable-export.fit" : "wearable-export.zip");
+        formData.append("utcOffset", utcOffset);
+        formData.append("garminMode", garminMode);
+        const report = await runBackgroundFormJob({
+          path: "api/jobs/consumer-wearable/convert",
+          formData, jobId: createRequestId(),
+          onUploadProgress: (loaded, total) => setConsumerImportProgress(`${label}: uploading ${Math.round(100 * loaded / total)}%…`),
+          onUpdate: () => setConsumerImportProgress(`${label}: preparing activity and coverage CSVs…`),
+        });
+        if (!validateConsumerDownload(report.download_url, "activity") || !validateConsumerDownload(report.coverage_download_url, "coverage")) {
+          throw new Error("Invalid conversion artifact response.");
+        }
+        const loadCsv = async (url) => {
+          const response = await fetch(buildApiUrl(url), { credentials: "include", cache: "no-store" });
+          if (!response.ok || !response.headers.get("content-type")?.includes("text/csv")) throw new Error("Unable to retrieve prepared CSV.");
+          const blob = await response.blob();
+          if (!blob.size) throw new Error("The prepared CSV was empty.");
+          return blob;
+        };
+        const [activity, coverage] = await Promise.all([loadCsv(report.download_url), loadCsv(report.coverage_download_url)]);
+        const name = convertedFileName(report.file_name, utcOffset, i);
+        results.push({
+          sourceName: source.name, report,
+          file: new File([activity], name, { type: "text/csv", lastModified: source.lastModified }),
+          coverage: new File([coverage], name.replace(/\.csv$/, "_daily_qc.csv"), { type: "text/csv" }),
+        });
+      }
+      handleActigraphyFilesChange(results.map(item => item.file), { forceReset: true, keepConsumerReports: true });
+      setConsumerImportReports(results);
+      setCurrentStep("1");
+    } catch (error) {
+      setFileError(`Consumer wearable import failed: ${error.message || "Unknown error"}. Existing recording selection was not replaced.`);
+    } finally {
+      consumerImportRef.current = false;
+      setConsumerImportBusy(false);
+      setConsumerImportProgress("");
+    }
+  };
+
   const handleCsvNeedsMapping = () => {
+    if (containsConsumerProxy) return;
     setShowManualMapping(true);
   };
 
@@ -1694,7 +1772,7 @@ export default function Dashboard() {
 
   const handleLoadSavedRun = (run) => {
     const savedResults = run.results || {};
-    setActivityMapping(run.activity_mapping || "auto");
+    setActivityMapping(containsConsumerProxy ? "original" : run.activity_mapping || "auto");
     setSummaryResults(savedResults);
     setQcWarnings(run.qc_warnings || []);
     setSupportFileSummary(run.support_file_summary || null);
@@ -1719,8 +1797,9 @@ export default function Dashboard() {
         Number(dataQuality.minimumSleepWindowCoverage) <= 1
       );
 
-    const hasMetrics =
-      analysisScope === "family"
+    const hasMetrics = containsConsumerProxy
+      ? (analysisScope === "family" ? selectedFamilies.some(id => !["sleep", "fragmentation"].includes(id)) : resolvedSelectedMetrics.length > 0)
+      : analysisScope === "family"
         ? selectedFamilies.length > 0
         : analysisMode === "standard"
         ? resolvedSelectedMetrics.length > 0
@@ -1728,6 +1807,7 @@ export default function Dashboard() {
 
     switch (currentStep) {
       case "1": {
+        if (consumerImportBusy) return { valid: false, message: "Wait for consumer wearable conversion to finish." };
         const mappingValid = !showManualMapping || Boolean(csvMapping.timestamp_col && (csvMapping.activity_col || (csvMapping.x_col && csvMapping.y_col && csvMapping.z_col && csvMapping.acceleration_unit)));
         return {
           valid: actigraphyFiles.length > 0 && mappingValid,
@@ -1756,8 +1836,8 @@ export default function Dashboard() {
         return { valid: true, message: "" };
       case "6":
         return {
-          valid: Boolean(selectedAlgorithm),
-          message: selectedAlgorithm ? "" : "Choose a sleep/rest classification algorithm.",
+          valid: containsConsumerProxy || Boolean(selectedAlgorithm),
+          message: containsConsumerProxy || selectedAlgorithm ? "" : "Choose a sleep/rest classification algorithm.",
         };
       case "7":
         return {
@@ -1801,13 +1881,14 @@ export default function Dashboard() {
     "unknown";
 
   const metricsPanelProps = {
-    metricRegistry,
+    consumerProxy: containsConsumerProxy,
+    metricRegistry: containsConsumerProxy ? { ...metricRegistry, metrics: metricRegistry.metrics.filter(m => !CONSUMER_UNSUPPORTED_METRICS.has(m.id)).map(m => ({ ...m, parameterSchema: (m.parameterSchema || []).filter(p => !["binarize", "threshold"].includes(p.backendArgName || p.name) && !["activity_binarize", "activity_threshold"].includes(p.sharedParamId)) })) } : metricRegistry,
     algorithmRegistry,
-    analysisFamilyRegistry,
+    analysisFamilyRegistry: containsConsumerProxy ? { ...analysisFamilyRegistry, families: analysisFamilyRegistry.families.filter(f => !["sleep", "fragmentation"].includes(f.id)) } : analysisFamilyRegistry,
     sharedParamRegistry,
-    selectedMetrics,
+    selectedMetrics: containsConsumerProxy ? selectedMetrics.filter(id => !CONSUMER_UNSUPPORTED_METRICS.has(id)) : selectedMetrics,
     setSelectedMetrics,
-    selectedFamilies,
+    selectedFamilies: containsConsumerProxy ? selectedFamilies.filter(id => !["sleep", "fragmentation"].includes(id)) : selectedFamilies,
     setSelectedFamilies,
     analysisScope,
     setAnalysisScope,
@@ -1853,6 +1934,10 @@ export default function Dashboard() {
           fileError={fileError}
           setFileError={setFileError}
           onActigraphyFilesChange={handleActigraphyFilesChange}
+          onConsumerFilesImport={handleConsumerFilesImport}
+          consumerImportBusy={consumerImportBusy}
+          consumerImportProgress={consumerImportProgress}
+          consumerImportReports={consumerImportReports}
           onCsvNeedsMapping={handleCsvNeedsMapping}
           showManualMapping={showManualMapping}
           setShowManualMapping={setShowManualMapping}
@@ -1874,6 +1959,7 @@ export default function Dashboard() {
     content = (
       <PreprocessingPanel
         title={appConfig.panels.preprocessing.title}
+        consumerProxy={containsConsumerProxy}
         settings={supportFileSettings.masking}
         nonwearMethod={activitySignalSettings.nonwearMethod || "van_hees"}
         countInputConfirmed={Boolean(activitySignalSettings.countInputConfirmed)}
@@ -1908,6 +1994,7 @@ export default function Dashboard() {
     content = (
       <ActivityMappingPanel
         title={appConfig.panels.activityMapping.title}
+        consumerProxy={containsConsumerProxy}
         value={activityMapping}
         onChange={handleActivityMappingChange}
         signalSettings={activitySignalSettings}
@@ -1947,6 +2034,7 @@ export default function Dashboard() {
         setSelectedLightPreviewFile={handleLightPreviewFileSelectionChange}
         activityMapping={effectivePreviewActivityMapping}
         customRawProcessingEnabled={customRawProcessingEnabled}
+        consumerProxy={containsConsumerProxy}
         setActivityMapping={handlePreviewActivityMappingChange}
         onPreview={onActivityPreview}
       />
@@ -1999,7 +2087,13 @@ export default function Dashboard() {
       </div>
     );
   } else if (currentStep === "6") {
-    content = (
+    content = containsConsumerProxy ? (
+      <div style={{background:"white",border:"1px solid #e2e8f0",borderRadius:16,padding:20}}>
+        <h2>Sleep and wake analysis</h2>
+        <p>Not available for consumer wearable activity proxies. Fitbit and Garmin's processed movement classifications are not validated inputs to ActiLab's sleep algorithms. Inactive minutes are not necessarily sleep. Use the manufacturer's separately exported sleep summaries instead.</p>
+        <p>Continue to Analysis Set-up for classification-based rest–activity rhythm metrics.</p>
+      </div>
+    ) : (
       <div style={{ display: "grid", gap: 16 }}>
         <SupportFilesStep
           title={appConfig.panels.sleepDiary.title}
@@ -2095,6 +2189,7 @@ export default function Dashboard() {
     content = (
       <ResultsPanel
         title={appConfig.panels.results.title}
+        consumerProxy={containsConsumerProxy}
         actigraphyFiles={actigraphyFiles}
         selectedAnalysisFileNames={selectedAnalysisFileNames}
         setSelectedAnalysisFileNames={setSelectedAnalysisFileNames}
@@ -2180,7 +2275,7 @@ export default function Dashboard() {
               <WorkflowSidebar
                 workflow={workflowSteps}
                 currentStep={currentStep}
-                maxUnlockedStep={maxUnlockedStep}
+                maxUnlockedStep={consumerImportBusy ? "1" : maxUnlockedStep}
                 visitedSteps={visitedSteps}
                 onStepClick={goToStep}
               />
@@ -2209,8 +2304,8 @@ export default function Dashboard() {
                   <InfoBubble text="Optional. Include diaries, masks, start/stop times, manual analysis intervals and support files. Full sessions require the original recording selection and may contain sensitive, unencrypted data. Leave unchecked to save a reusable analysis protocol without participant-specific information." />
                 </div>
                 <div className="analysis-settings-actions">
-                  <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading} onClick={saveSessionFile}>{includeParticipantData ? "Download full analysis session" : "Download analysis settings"}</button>
-                  <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading} onClick={()=>sessionInputRef.current?.click()}>Load analysis settings / session</button>
+                  <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading || consumerImportBusy} onClick={saveSessionFile}>{includeParticipantData ? "Download full analysis session" : "Download analysis settings"}</button>
+                  <button type="button" disabled={!actigraphyFiles.length || sessionBusy || analysisLoading || previewLoading || consumerImportBusy} onClick={()=>sessionInputRef.current?.click()}>Load analysis settings / session</button>
                   <input ref={sessionInputRef} type="file" accept=".json,application/json" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value="";void importSessionFile(file);}} />
                 </div>
                 {sessionMessage && <div role="status" aria-live="polite" className="analysis-settings-status">{sessionMessage}</div>}

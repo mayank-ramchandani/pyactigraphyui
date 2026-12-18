@@ -14,7 +14,7 @@ Upload only data that you are authorized to process. Remove direct identifiers f
 
 ## Temporary processing
 
-Uploaded recording files, support files, job data, and temporary processing data are retained only as needed to operate the service and are automatically deleted **no later than 30 days after upload**. Some temporary files may be deleted sooner after processing or when a job completes. Download any outputs that need to be retained.
+Uploaded recording files, support files, job data, and temporary processing data are retained only as needed to operate the service and are automatically deleted **no later than 30 days after upload**. Some temporary files may be deleted sooner after processing or when a job completes. For Garmin/Fitbit automatic conversion, original account archives and temporary conversion data are removed after the job finishes (including handled failures); generated CSVs and job records follow the existing retention policy. Account archives may include identifying profile, location, device and health information; if they cannot be safely de-identified and authorized for upload, use local conversion. Download any outputs that need to be retained.
 
 ## Technical context and feedback
 

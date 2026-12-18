@@ -46,6 +46,7 @@ export const ACTIVITY_MAPPING_OPTIONS = [
 ];
 
 export function activityMappingLabel(value) {
+  if (value === "original") return "Original activity";
   const option = ACTIVITY_MAPPING_OPTIONS.find((item) => item.id === value) || ACTIVITY_MAPPING_OPTIONS[0];
   return option.units ? `${option.label} (${option.units})` : option.label;
 }
@@ -54,6 +55,7 @@ export default function ActivityMappingPanel({
   value = "auto",
   onChange = () => {},
   compact = false,
+  consumerProxy = false,
   context = "analysis",
   title = "",
   signalSettings = { thresholdMethod: "adaptive", thresholdMg: 4 },
@@ -61,6 +63,13 @@ export default function ActivityMappingPanel({
 }) {
   const selected = ACTIVITY_MAPPING_OPTIONS.find((item) => item.id === value) || ACTIVITY_MAPPING_OPTIONS[0];
   const isPreview = context === "preview";
+  if (consumerProxy) return (
+    <div style={{border:"1px solid #bfdbfe", borderRadius:12, padding:14, background:"#eff6ff"}}>
+      {title && <h2 style={{marginTop:0}}>{title}</h2>}
+      <strong>Original consumer activity classification · 60-second epochs</strong>
+      <p style={{fontSize:13,marginBottom:0}}>0 = classified inactive; 1 = classified active; blank = missing. No raw acceleration or count conversion, filtering, or change of epoch is applied.</p>
+    </div>
+  );
 
   return (
     <div

@@ -1314,6 +1314,10 @@ def compute_metric(raw, metric_id, params=None):
 def compute_sleep_metrics(raw, selected_metrics=None, algorithm_request=None, sleep_window_settings=None):
     results = {}
     selected_metrics = selected_metrics or []
+    if getattr(raw, "_ui_consumer_activity_proxy", False):
+        # Do not substitute a proprietary activity classification for
+        # validated actigraph counts or classify inactivity as sleep.
+        return {metric: None for metric in selected_metrics}
     algorithm_request = algorithm_request or {}
     algorithm = algorithm_request.get("id", "cole_kripke")
     algorithm_params = {algorithm: algorithm_request.get("params", {})}
@@ -1644,6 +1648,9 @@ def _run_basic_pyactigraphy_analysis_single(raw, metric_requests=None, family_re
         metric_id = item.get("id")
         params = item.get("params", {}) or {}
         if metric_id not in rest_and_fragmentation_ids:
+            continue
+        if getattr(raw, "_ui_consumer_activity_proxy", False) and metric_id in {"pra", "par", "kra", "kar"}:
+            results[metric_id] = None
             continue
         try:
             with diagnostic_stage(

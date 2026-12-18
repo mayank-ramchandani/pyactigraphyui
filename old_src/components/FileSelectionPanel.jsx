@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import wearableConverterUrl from "../assets/consumer_wearable_converter.py?url";
 
 const acceptedActigraphyExtensions = [
   ".agd",
@@ -90,6 +91,26 @@ export default function FileSelectionPanel({
       <p style={{ color: "#64748b", marginTop: 0, marginBottom: 16 }}>
         Upload actigraphy recordings here. Sleep diaries, masks, start/stop files, light files, and other sensor files are added later in the step where they are used.
       </p>
+
+      <details style={{ marginBottom: 16, padding: "12px 14px", border: "1px solid #bfdbfe", borderRadius: 12, background: "#f8fafc" }}>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Garmin Connect / Fitbit Takeout exports</summary>
+        <p style={{ fontSize: 14, color: "#475569", lineHeight: 1.6 }}>
+          Prepare a manufacturer export locally before uploading. The converter creates modular sensor CSVs,
+          a 60-second binary activity proxy and daily coverage reports; it does not reconstruct raw acceleration.
+          Only upload the prepared activity-proxy CSV here. Keep the original account archive on your computer.
+        </p>
+        <a href={wearableConverterUrl} download="consumer_wearable_converter.py">Download local Python converter</a>
+        <p style={{ fontSize: 13, color: "#475569" }}>Requires Python and pandas. Run:</p>
+        <code style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: 8, background: "white", borderRadius: 6 }}>python consumer_wearable_converter.py export.zip --out prepared</code>
+        <p style={{ fontSize: 13, color: "#475569", lineHeight: 1.5 }}>Use Auto / Original, 60-second native epochs, and no algorithmic non-wear detection. Analyze devices and the observed-only versus bounded Garmin variants separately. Sleep scoring and acceleration-derived measures are not supported for these classifications. Missing minutes remain missing; the default 16-hour QC criterion is not relaxed.</p>
+      </details>
+
+      {actigraphyFiles.some((file) => /^(fitbit|garmin)_activity_proxy(?:_[^.]+)?\.csv$/i.test(file.name)) && (
+        <div role="note" style={{ marginBottom: 14, padding: 12, borderRadius: 12, background: "#fffbeb", border: "1px solid #fcd34d", color: "#78350f", fontSize: 13 }}>
+          Consumer wearable proxy: this is a manufacturer-derived activity classification (0/1), not calibrated actigraphy.
+          Keep recordings separate and review daily coverage. Use manufacturer sleep summaries outside ActiLab.
+        </div>
+      )}
 
       {(uploadError || fileError) && (
         <div style={{ marginBottom: 16, padding: 12, borderRadius: 12, border: "1px solid #fecaca", background: "#fef2f2", color: "#991b1b", fontSize: 14 }}>

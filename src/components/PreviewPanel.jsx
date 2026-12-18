@@ -177,6 +177,7 @@ export default function PreviewPanel({
   lightSourceMessage = "",
   activityMapping = "auto",
   customRawProcessingEnabled = false,
+  consumerProxy = false,
   setActivityMapping = () => {},
   onPreview,
 }) {
@@ -353,6 +354,7 @@ export default function PreviewPanel({
             onChange={setActivityMapping}
             compact
             context="preview"
+            consumerProxy={consumerProxy}
           />
         ))}
 

@@ -113,6 +113,7 @@ function cardStyle(selected, planned) {
 
 export default function MetricsPanel({
   title,
+  consumerProxy = false,
   metricRegistry,
   algorithmRegistry,
   analysisFamilyRegistry,
@@ -459,7 +460,7 @@ export default function MetricsPanel({
           ? "Choose the sleep/rest classification algorithm and the source of sleep windows."
           : mode === "metrics"
           ? "Choose analysis families or individual metrics. Results are generated only on the next page."
-          : "Choose the sleep/rest algorithm first, then select either family-level analysis or metric-level analysis."}
+          : "Select either family-level analysis or metric-level analysis."}
       </p>
 
       <div
@@ -477,6 +478,9 @@ export default function MetricsPanel({
         Detected input type: <strong>{detectedInputLabel}</strong>.
       </div>
 
+      {consumerProxy && <div style={{background:"#fffbeb",border:"1px solid #fde68a",borderRadius:12,padding:12,marginBottom:14}}>
+        Consumer wearable activity classification, not acceleration or counts. Only compatible rest–activity/amplitude/rhythm metrics are offered; sleep, SRI and count-dependent fragmentation are unavailable. The signal is already binary; activity thresholding/re-binarization is disabled. Coverage requirements remain unchanged.
+      </div>}
       {showMetricSections && (
         <AnalysisSettingsPanel
           settings={dataQualitySettings}

@@ -23,7 +23,7 @@ export default function TermsOfUseContent({ compact = false }) {
       </TermSection>
 
       <TermSection title="Authority to upload and de-identification">
-        Upload only data that you are authorized to process. Follow the consent, research-ethics, privacy, data-sharing, and security requirements that apply to your organization and project. Remove direct identifiers from recordings, filenames, diaries, support files, free-text feedback, and exported configurations before upload.
+        Upload only data that you are authorized to process. Follow the consent, research-ethics, privacy, data-sharing, and security requirements that apply to your organization and project. Remove direct identifiers from recordings, filenames, diaries, support files, free-text feedback, and exported configurations before upload. Garmin/Fitbit account exports may contain identifiers, location and sensitive health data; use the local converter if the archive cannot be safely de-identified. Online conversion removes the original archive and temporary conversion files after the job completes or a handled failure; generated CSVs/job data follow existing retention.
       </TermSection>
 
       <TermSection title="European and international data protection">

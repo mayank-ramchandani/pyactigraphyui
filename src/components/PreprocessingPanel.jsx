@@ -118,6 +118,7 @@ export default function PreprocessingPanel({
   title = "2. Initial QC",
   settings = {},
   nonwearMethod = "van_hees",
+  consumerProxy = false,
   countInputConfirmed = false,
   onNonwearChange = () => {},
   rawSignalSettings = {},
@@ -201,11 +202,11 @@ export default function PreprocessingPanel({
         </div>
       </div>
       <div style={{border:"1px solid #dbeafe",borderRadius:12,padding:14,marginBottom:16}}>
-        <label><strong>Non-wear detection method</strong><br/><select value={nonwearMethod} onChange={e=>onNonwearChange({nonwearMethod:e.target.value})}>
+        {consumerProxy ? <p><strong>Consumer activity coverage:</strong> Missing minutes are retained as missing, not zero. No additional raw-acceleration or count-based non-wear estimator is applied. Observed coverage does not establish confirmed wear time.</p> : <><label><strong>Non-wear detection method</strong><br/><select value={nonwearMethod} onChange={e=>onNonwearChange({nonwearMethod:e.target.value})}>
           <option value="van_hees">Van Hees 30-minute raw XYZ (default)</option><option value="actipy_inspired">ActiPy-inspired (90-minute stationary bouts)</option><option value="choi">Choi (90-minute activity counts)</option><option value="troiano">Troiano (60-minute activity counts)</option><option value="none">No additional estimator (retain imported wear flags)</option>
         </select></label>
         <p style={{fontSize:13}}>Van Hees tests unfiltered native XYZ in 30-minute clock-aligned windows (at least 90% sample coverage). It does not detect every short removal. ActiPy-inspired uses 10-second raw XYZ windows with SD below 15 mg on all three axes for at least 90 consecutive minutes; gaps and insufficient coverage break bouts. Both raw detectors work with native BIN/GT3X/CWA and mapped XYZ data. Choi and Troiano require additive activity counts; select Original in Step 3. Do not apply them to ENMO, MAD, PIM, ZCM or TAT.</p>
-        {['choi','troiano'].includes(nonwearMethod) && <label><input type="checkbox" checked={countInputConfirmed} onChange={e=>onNonwearChange({countInputConfirmed:e.target.checked})}/> I confirm an imported Original activity column contains additive device counts.</label>}
+        {['choi','troiano'].includes(nonwearMethod) && <label><input type="checkbox" checked={countInputConfirmed} onChange={e=>onNonwearChange({countInputConfirmed:e.target.checked})}/> I confirm an imported Original activity column contains additive device counts.</label>}</>}
       </div>
       <RawSignalProcessingPanel
         settings={rawSignalSettings}

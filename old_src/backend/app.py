@@ -907,6 +907,11 @@ def _load_native_supported_file(
             uuid=f"mapped-{Path(file_path).stem}",
             require_activity=require_activity,
         )
+        consumer_proxy = bool(getattr(raw, "_ui_consumer_activity_proxy", False))
+        if consumer_proxy and requested_mapping not in {"auto", "original"}:
+            raise ValueError("Consumer wearable activity classifications require Auto or Original. They are not raw XYZ or acceleration-derived metrics.")
+        if consumer_proxy and (activity_signal_settings or {}).get("nonwear_method") in {"choi", "troiano"}:
+            raise ValueError("Choi/Troiano non-wear detection is not valid for binary consumer activity classifications. Select None.")
         resolved_mapping = "original" if requested_mapping in {"auto", "original"} else requested_mapping
         mapping_details = mapping_metadata(
             requested_mapping,
@@ -919,6 +924,14 @@ def _load_native_supported_file(
                 "no raw-sample reconstruction is performed for generic tabular uploads."
             ),
         )
+        if consumer_proxy:
+            mapping_details.update({
+                "source": "consumer_wearable_binary_proxy", "units": "binary_activity_classification",
+                "label": "Consumer wearable binary activity proxy", "available_mappings": ["auto", "original"],
+                "note": "Manufacturer-derived classification; not acceleration, device counts, or validated sleep input.",
+                "observed_rows": raw.metadata.get("consumer_observed_rows"),
+                "inferred_rows": raw.metadata.get("consumer_inferred_rows"),
+            })
         raw.metadata = {
             **(getattr(raw, "metadata", None) or {}),
             "detected_mapping": mapping,
@@ -2729,6 +2742,8 @@ def _concatenate_raw_recordings(raw_items: List[Any], source_names: List[str]) -
             },
         }
 
+    if any(getattr(raw, "_ui_consumer_activity_proxy", False) for raw in raw_items):
+        raise ValueError("Analyze consumer wearable proxy files separately. Do not concatenate different proprietary activity classifications or observed/reconstructed variants.")
     series_items = [_activity_series_for_concatenation(raw) for raw in raw_items]
     epochs = [_median_epoch(series) for series in series_items]
     reference_epoch = epochs[0]
@@ -3084,6 +3099,11 @@ def analyze_basic(
                 ]
 
             warnings = list(data_quality.get("warnings") or []) + list(warnings or [])
+            if getattr(raw, "_ui_consumer_activity_proxy", False):
+                warnings.append("Consumer wearable binary activity proxy: interpret rhythm and amplitude metrics as classification-derived, not raw acceleration. Sleep scoring and count-dependent fragmentation metrics are unavailable; use manufacturer sleep summaries separately.")
+                if mapping_details.get("inferred_rows"):
+                    warnings.append(f"This input includes {mapping_details['inferred_rows']} inferred minutes. Compare with the observed-only file and report the reconstruction method.")
+
 
             sampling_harmonization = (participant_join or {}).get("sampling_harmonization") or {}
             if sampling_harmonization.get("severity") in {"warning", "strong_warning"} and sampling_harmonization.get("message"):

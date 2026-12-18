@@ -1,3 +1,9 @@
+## 2026-12-17 — Automatic Garmin / Fitbit upload and conversion
+
+- Step 1 accepts supported original consumer ZIP/FIT exports, uses a bounded background job to prepare activity and daily coverage CSVs, and automatically selects the generated recording.
+- Added fixed UTC clock selection, conservative observed-only Garmin default and optional HR-supported bounded reconstruction, provenance fields, artifact downloads, and compatibility restrictions.
+- Added documentation for format recognition, exact classification, coverage, privacy, size limits, local fallback, and interpretation. No raw accelerometry or validated sleep scoring is recovered from these exports.
+
 ## 12 November 2026 — local CLI, high-priority catalog, raw non-wear QC, three-way agreement
 
 ## 2026-12-10 — Interactive recording annotations

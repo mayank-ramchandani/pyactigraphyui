@@ -20,15 +20,18 @@ FIT_EPOCH = pd.Timestamp("1989-12-31", tz="UTC")
 MAX_MEMBER = 512 * 1024**2
 MAX_TOTAL = 2 * 1024**3
 MAX_MINUTES = 366 * 24 * 60
+SERVER_MAX_EXPANDED = 512 * 1024**2
+SERVER_MAX_MEMBER = 128 * 1024**2
+CONVERTER_VERSION = "2.0"
 LEVELS = {"SEDENTARY": 0, "LIGHTLY_ACTIVE": 1, "MODERATELY_ACTIVE": 2, "VERY_ACTIVE": 3}
 
 
-def checked_members(z):
+def checked_members(z, max_total=MAX_TOTAL, max_member=MAX_MEMBER):
     members = [m for m in z.infolist() if not m.is_dir()]
-    if len(members) > 20000 or sum(m.file_size for m in members) > MAX_TOTAL:
+    if len(members) > 20000 or sum(m.file_size for m in members) > max_total:
         raise ValueError("Archive exceeds safety limits; split the export by date.")
-    if any(m.file_size > MAX_MEMBER for m in members):
-        raise ValueError("An archive member exceeds 512 MiB; split the export.")
+    if any(m.file_size > max_member for m in members):
+        raise ValueError("An archive member exceeds the permitted size; split the export.")
     return members
 
 
@@ -84,7 +87,7 @@ def unique_values(frame, col):
     return g.first().where(g.nunique() == 1)
 
 
-def proxy_export(series, status, out, filename, offset, extra=None):
+def proxy_export(series, status, out, filename, offset, extra=None, reconstruction_limit=0):
     zone = offset_zone(offset)
     idx = series.index
     local = idx.tz_convert(zone).tz_localize(None)
@@ -93,6 +96,12 @@ def proxy_export(series, status, out, filename, offset, extra=None):
         "consumer_activity_proxy": series.to_numpy(),
         "observation_status": status.reindex(idx).fillna("missing").to_numpy(),
         "timestamp_utc": idx.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "consumer_device": "fitbit" if filename.startswith("fitbit") else "garmin",
+        "consumer_conversion_method": ("fitbit_binary_classification" if filename.startswith("fitbit") else
+                                       "garmin_bounded_binary_intensity" if "_bounded" in filename else "garmin_observed_binary_intensity"),
+        "consumer_utc_offset": offset,
+        "consumer_reconstruction_limit_minutes": reconstruction_limit,
+        "consumer_converter_version": CONVERTER_VERSION,
     })
     if extra:
         for k, v in extra.items():
@@ -105,6 +114,7 @@ def proxy_export(series, status, out, filename, offset, extra=None):
     daily = by_day.groupby("date").agg(minutes_in_grid=("present", "size"),
         analyzable_minutes=("present", "sum"), observed_minutes=("observed", "sum"),
         inferred_minutes=("inferred", "sum")).reset_index()
+    daily["missing_minutes"] = daily.minutes_in_grid - daily.analyzable_minutes
     daily["meets_16_hour_coverage"] = daily.analyzable_minutes >= 960
     write_csv(daily, out, filename.replace(".csv", "_daily_qc.csv"))
     return {"file": filename, "grid_minutes": len(idx), "available_minutes": int(present.sum()),
@@ -115,7 +125,7 @@ def proxy_export(series, status, out, filename, offset, extra=None):
             "analysis_fixed_utc_offset": offset}
 
 
-def fitbit(z, members, out, offset):
+def fitbit(z, members, out, offset, activity_only=False):
     fields = {
         "Steps": ["timestamp", "steps"],
         "Activity Level": ["timestamp", "level"],
@@ -130,11 +140,13 @@ def fitbit(z, members, out, offset):
     }
     streams = {}
     for folder, cols in fields.items():
+        if activity_only and folder not in {"Activity Level", "Steps", "Heart Rate"}:
+            continue
         name = folder.lower().replace(" ", "_")
         frame = load_csv_group(z, members, folder, cols)
         if not frame.empty:
             streams[name] = frame
-            write_csv(frame, out, "fitbit_" + name + "_native.csv")
+            if not activity_only: write_csv(frame, out, "fitbit_" + name + "_native.csv")
     if "activity_level" not in streams:
         raise ValueError("No Fitbit Activity Level CSVs found. The converter does not assume absent step entries are zero.")
     a = streams["activity_level"].copy()
@@ -164,7 +176,7 @@ def fitbit(z, members, out, offset):
                        "minutes_in_sleep_period", "minutes_asleep", "minutes_awake", "minutes_to_fall_asleep", "minutes_after_wake_up"],
         "UserSleepStages_": ["sleep_stage_type", "sleep_stage_start", "sleep_stage_end", "start_utc_offset", "end_utc_offset"],
     }
-    for prefix, cols in sleep_columns.items():
+    for prefix, cols in ({} if activity_only else sleep_columns).items():
         parts = []
         for m in members:
             if Path(m.filename).name.startswith(prefix) and m.filename.endswith(".csv"):
@@ -235,15 +247,29 @@ def fit_records(blob):
         yield global_id, values
 
 
-def garmin(z, members, out, offset, reconstruct_minutes):
-    fit_blobs = []
+def garmin(z, members, out, offset, reconstruct_minutes, activity_only=False, direct_fit=None):
+    fit_blobs = [direct_fit] if direct_fit is not None else []
+    total_fit_bytes = len(direct_fit) if direct_fit is not None else 0
+    nested_expanded = sum(m.file_size for m in members)
     for m in members:
         if m.filename.lower().endswith(".fit"):
+            total_fit_bytes += m.file_size
+            if activity_only and total_fit_bytes > SERVER_MAX_MEMBER:
+                raise ValueError("Garmin FIT data exceed the online conversion limit; use local conversion.")
             fit_blobs.append(z.read(m))
         elif "DI-Connect-Uploaded-Files/" in m.filename and m.filename.lower().endswith(".zip"):
             with zipfile.ZipFile(io.BytesIO(z.read(m))) as nested:
-                for child in checked_members(nested):
+                nested_members = checked_members(nested,
+                    SERVER_MAX_EXPANDED if activity_only else MAX_TOTAL,
+                    SERVER_MAX_MEMBER if activity_only else MAX_MEMBER)
+                nested_expanded += sum(child.file_size for child in nested_members)
+                if activity_only and nested_expanded > SERVER_MAX_EXPANDED:
+                    raise ValueError("Nested archive exceeds the online expanded-size limit; use local conversion.")
+                for child in nested_members:
                     if child.filename.lower().endswith(".fit"):
+                        total_fit_bytes += child.file_size
+                        if activity_only and total_fit_bytes > SERVER_MAX_MEMBER:
+                            raise ValueError("Garmin FIT data exceed the online conversion limit; use local conversion.")
                         fit_blobs.append(nested.read(child))
     monitoring, hr, counters, sleep_levels = [], [], [], []
     counts = Counter()
@@ -284,26 +310,27 @@ def garmin(z, members, out, offset, reconstruct_minutes):
     m = timestamp_frame(monitoring, ["timestamp", "file_index", "activity_type_code", "intensity_code"])
     h = timestamp_frame(hr, ["timestamp", "heart_rate_bpm"])
     c = timestamp_frame(counters, ["timestamp", "file_index", "activity_type_code", "encoded_cumulative_cycles"])
-    write_csv(m, out, "garmin_monitoring_intensity_native.csv")
-    write_csv(h, out, "garmin_heart_rate_native.csv")
-    write_csv(c, out, "garmin_cycle_counters_native.csv")
-    if sleep_levels:
-        write_csv(timestamp_frame(sleep_levels, ["timestamp", "sleep_level_code"]), out, "garmin_sleep_level_codes_native.csv")
-    # Vendor summaries are useful independent of the monitoring stream.
-    daily_fields = ["calendarDate", "totalSteps", "totalDistanceMeters", "totalKilocalories", "activeKilocalories",
-                    "highlyActiveSeconds", "activeSeconds", "moderateIntensityMinutes", "vigorousIntensityMinutes",
-                    "minHeartRate", "maxHeartRate", "restingHeartRate", "wellnessStartTimeGmt", "wellnessEndTimeGmt"]
-    sleep_fields = ["calendarDate", "sleepStartTimestampGMT", "sleepEndTimestampGMT", "deepSleepSeconds",
-                    "lightSleepSeconds", "remSleepSeconds", "awakeSleepSeconds", "unmeasurableSeconds", "awakeCount"]
-    for keyword, fields, name in [("UDSFile", daily_fields, "garmin_daily_summaries.csv"), ("sleepData", sleep_fields, "garmin_sleep_summaries.csv")]:
-        rows = []
-        for member in members:
-            if keyword in Path(member.filename).name and member.filename.endswith(".json"):
-                data = json.loads(z.read(member))
-                if isinstance(data, list):
-                    rows.extend({key: row.get(key) for key in fields} for row in data if isinstance(row, dict))
-        if rows:
-            write_csv(pd.DataFrame(rows).drop_duplicates(), out, name)
+    if not activity_only:
+        write_csv(m, out, "garmin_monitoring_intensity_native.csv")
+        write_csv(h, out, "garmin_heart_rate_native.csv")
+        write_csv(c, out, "garmin_cycle_counters_native.csv")
+        if sleep_levels:
+            write_csv(timestamp_frame(sleep_levels, ["timestamp", "sleep_level_code"]), out, "garmin_sleep_level_codes_native.csv")
+        # Vendor summaries are useful independent of the monitoring stream.
+        daily_fields = ["calendarDate", "totalSteps", "totalDistanceMeters", "totalKilocalories", "activeKilocalories",
+                        "highlyActiveSeconds", "activeSeconds", "moderateIntensityMinutes", "vigorousIntensityMinutes",
+                        "minHeartRate", "maxHeartRate", "restingHeartRate", "wellnessStartTimeGmt", "wellnessEndTimeGmt"]
+        sleep_fields = ["calendarDate", "sleepStartTimestampGMT", "sleepEndTimestampGMT", "deepSleepSeconds",
+                        "lightSleepSeconds", "remSleepSeconds", "awakeSleepSeconds", "unmeasurableSeconds", "awakeCount"]
+        for keyword, fields, name in [("UDSFile", daily_fields, "garmin_daily_summaries.csv"), ("sleepData", sleep_fields, "garmin_sleep_summaries.csv")]:
+            rows = []
+            for member in members:
+                if keyword in Path(member.filename).name and member.filename.endswith(".json"):
+                    data = json.loads(z.read(member))
+                    if isinstance(data, list):
+                        rows.extend({key: row.get(key) for key in fields} for row in data if isinstance(row, dict))
+            if rows:
+                write_csv(pd.DataFrame(rows).drop_duplicates(), out, name)
     if m.empty:
         raise ValueError("No Garmin FIT Monitoring intensity records found.")
     m = m[m.timestamp.eq(m.timestamp.dt.floor("min"))].copy()
@@ -341,14 +368,14 @@ def garmin(z, members, out, offset, reconstruct_minutes):
             if len(states) == 1 and t not in explicitly_recorded:
                 augmented[t] = next(iter(states))
                 aug_status[t] = "inferred"
-        reports.append(proxy_export(augmented, aug_status, out, "garmin_activity_proxy_bounded.csv", offset, extra))
+        reports.append(proxy_export(augmented, aug_status, out, "garmin_activity_proxy_bounded.csv", offset, extra, reconstruction_limit=reconstruct_minutes))
     return {"device": "garmin", "fit_files": len(fit_blobs), "fit_file_types": dict(counts),
             "monitoring_intensity_rows": len(m), "heart_rate_rows": len(h), "counter_rows": len(c),
             "activity_outputs": reports, "signal": "Binary Garmin FIT monitoring motion-intensity > 0. Bounded reconstruction is exploratory, HR-supported and explicitly flagged. Encoded cycle counters are retained, not treated as per-minute steps.",
             "max_bounded_reconstruction_gap_minutes": reconstruct_minutes}
 
 
-def convert(archive, out, offset="+00:00", reconstruct_minutes=30):
+def convert(archive, out, offset="+00:00", reconstruct_minutes=30, activity_only=False):
     offset_zone(offset)
     if not 0 <= reconstruct_minutes <= 60:
         raise ValueError("Reconstruction limit must be between 0 and 60 minutes.")
@@ -356,14 +383,27 @@ def convert(archive, out, offset="+00:00", reconstruct_minutes=30):
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         raise ValueError("Output directory must be empty to avoid mixing recordings.")
-    with zipfile.ZipFile(archive) as z:
-        members = checked_members(z)
-        if any("/Physical Activity_GoogleData/" in m.filename for m in members):
-            report = fitbit(z, members, out, offset)
-        elif any(m.filename.lower().endswith(".fit") or "DI-Connect-Uploaded-Files/" in m.filename for m in members):
-            report = garmin(z, members, out, offset, reconstruct_minutes)
-        else:
-            raise ValueError("Unsupported export; expected Fitbit Google Takeout or Garmin Connect FIT archive.")
+    archive = Path(archive)
+    if archive.suffix.lower() == ".fit":
+        if archive.stat().st_size > (SERVER_MAX_MEMBER if activity_only else MAX_MEMBER):
+            raise ValueError("FIT file exceeds the conversion limit.")
+        report = garmin(None, [], out, offset, reconstruct_minutes, activity_only, archive.read_bytes())
+    else:
+        with zipfile.ZipFile(archive) as z:
+            members = checked_members(z,
+                SERVER_MAX_EXPANDED if activity_only else MAX_TOTAL,
+                SERVER_MAX_MEMBER if activity_only else MAX_MEMBER)
+            is_fitbit = any("/Physical Activity_GoogleData/" in "/" + m.filename for m in members)
+            is_garmin = any(m.filename.lower().endswith(".fit") or "DI-Connect-Uploaded-Files/" in m.filename for m in members)
+            if is_fitbit and is_garmin:
+                raise ValueError("Mixed vendor archive: upload each original export separately.")
+            if is_fitbit:
+                report = fitbit(z, members, out, offset, activity_only)
+            elif is_garmin:
+                report = garmin(z, members, out, offset, reconstruct_minutes, activity_only)
+            else:
+                raise ValueError("Unsupported export; expected Fitbit Google Takeout or Garmin Connect FIT archive.")
+    report["converter_version"] = CONVERTER_VERSION
     report["analysis_fixed_utc_offset"] = offset
     report["missing_data"] = "Missing epochs remain blank; actual zeros only from recorded state or separately flagged bounded inference. HR availability is supporting evidence, not certified wear."
     (out / "conversion_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

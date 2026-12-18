@@ -6,10 +6,91 @@ exports and Fitbit Google Takeout do not necessarily expose raw tri-axial
 acceleration. A FIT filename or a seconds-level heart-rate stream does not
 imply raw accelerometry.
 
-## Local preparation (recommended)
+## Automatic import in ActiLab
+
+1. Request/export your data from Garmin Connect (account ZIP or a wellness
+   monitoring FIT file) or Google Takeout (Fitbit ZIP). Keep the original
+   archive unchanged. A workout-only GPX/TCX/FIT file, an arbitrary ZIP, an
+   encrypted ZIP, and archives that contain only summary sleep/step totals are
+   not supported inputs for this activity workflow.
+2. In Step 1 (File selection), use **Garmin Connect / Fitbit Takeout uploads**.
+   Confirm the authorization/de-identification checkbox. Enter the fixed
+   analysis UTC offset (default +00:00; select the participant's actual clock
+   where known). This affects the daily coverage calendar and time-of-day
+   metrics; it is NOT automatic local-time or daylight-saving correction.
+3. For Garmin, leave **Observed intensity only** selected for the conservative
+   primary analysis. Optionally choose **Bounded reconstruction (experimental)**
+   for a sensitivity analysis, using the rules below. The choice has no effect
+   on Fitbit exports. Upload the original ZIP/FIT using the ordinary actigraphy
+   file picker. Several exports can be selected; each is converted separately.
+   Do not mix these exports with ordinary actigraphy files in one selection.
+4. ActiLab uploads the archive to its backend and starts a background conversion
+   job (not browser-local computation). It identifies the supported vendor
+   schema, decodes only the activity-related records needed for analysis,
+   constructs an explicit one-minute grid and produces an activity CSV and
+   daily coverage CSV. The webpage automatically retrieves the two files.
+   No manual extraction, installation, column mapping, or CSV re-upload is
+   necessary. The generated activity file replaces the original archive in the
+   selected-recordings list, and is reused for QC, preview, masking, analysis
+   and processed-data export. The coverage report is informational only.
+5. Review the observed, inferred, missing and valid-coverage totals before
+   continuing. The optional download buttons save the prepared recording and
+   daily coverage CSV for reproducibility. Keep Step 1 open until the import
+   completes. If one export in a batch fails, the existing recording selection
+   is preserved; correct the indicated problem and retry. An unrecognized or
+   incomplete export is rejected instead of inventing activity.
+6. Continue through Initial QC and the usual analytical workflow. The
+   representation is fixed to Original binary activity at native 60-second
+   epochs. There is no additional filtering, raw acceleration processing,
+   non-wear estimation, re-binarization with device-count thresholds, resampling to a finer epoch, or manufacturer-sleep
+   scoring. The existing daily validity and minimum consecutive-day rules
+   apply; the default 16-hour threshold is not automatically reduced.
+
+**Online limits:** 100 MiB per uploaded archive or FIT file, 512 MiB expanded
+archive content, 128 MiB per archive member and aggregate Garmin FIT data,
+and up to 366 days in the activity grid. At least two valid activity minutes
+are required. Network and hosting constraints can impose lower limits.
+For oversized, incompatible, or privacy-sensitive exports, use local
+conversion or obtain an export covering a shorter date range.
+
+**Privacy:** Full account exports may contain identifying profile, device,
+location and health information, even if the filename is anonymous. Only
+upload exports you are authorized to process and that satisfy institutional
+de-identification requirements. The online conversion reads allowlisted
+activity-related records only. Temporary conversion files and the original
+archive are deleted after the job finishes (also on handled failures); the
+generated activity/coverage artifacts and job data follow ActiLab's existing
+retention policy of at most 30 days. Unexpected service interruption may
+require retention cleanup. The activity CSV and reports remain sensitive
+health data. If account exports cannot be adequately de-identified, use the
+local converter instead and upload only the prepared activity CSV.
+
+### Generated activity CSV
+
+| Column | Meaning |
+|---|---|
+| `timestamp` | Analysis-clock timestamp, one row every 60 seconds |
+| `consumer_activity_proxy` | 0 = reported inactive; 1 = reported active; blank = missing |
+| `observation_status` | `observed`, `inferred` (optional Garmin reconstruction), or `missing` |
+| `timestamp_utc` | Original minute grid in UTC |
+| `consumer_device` | Fitbit or Garmin |
+| `consumer_conversion_method` | Exact vendor-specific binary conversion method |
+| `consumer_utc_offset` | User-selected fixed analysis offset |
+| `consumer_reconstruction_limit_minutes` | 0 for observed-only, 30 for online bounded Garmin |
+| `consumer_converter_version` | Converter version for reproducibility |
+
+Device-specific columns retain relevant ordinal classification, reported
+steps, heart rate or intensity codes when available; these are contextual
+fields, not the analyzed activity column. Each minute is classified using the
+vendor rules below. The daily coverage CSV reports full grid, available,
+observed, inferred and missing coverage by analysis-clock date and whether
+16 hours are available. A missing minute is never treated as zero, and a
+classified or inferred minute is not proof of device wear.
+
+## Local preparation (privacy-preserving fallback)
 
 The source package contains the standalone `src/assets/consumer_wearable_converter.py`
-script. It is also downloadable from the expandable Garmin / Fitbit help on
+script. It is also downloadable from the Garmin / Fitbit import panel on
 Step 1. Python 3.9+ and pandas/numpy are needed.
 
 ```bash
@@ -34,8 +115,8 @@ Native sensor files retain UTC timestamps or vendor-provided time fields.
 
 ## Fitbit
 
-The converter recognizes Google Takeout `Physical Activity_GoogleData` CSV
-folders. It exports separately timestamped activity classifications, steps,
+The shared converter recognizes Google Takeout `Physical Activity_GoogleData` CSV
+folders. In local mode, it exports separately timestamped activity classifications, steps,
 heart rate, active energy, distance, live pace, micro-stillness, temperature,
 HRV and oxygen saturation where present, and manufacturer sleep-session and
 stage records. It does not calculate new physiological metrics from them.
@@ -49,7 +130,7 @@ constructs and should not be treated as accelerometer counts.
 ## Garmin
 
 The converter reads FIT binary headers and monitoring messages in a standard
-Garmin Connect export (including nested UploadedFiles ZIP), and exports
+Garmin Connect export (including nested UploadedFiles ZIP) or individual wellness FIT file. In local mode it exports
 activity-type/intensity codes, valid heart rate, encoded cumulative cycle
 counter values, sleep level codes where present, and selected JSON daily and
 sleep summaries. Encoded cycle counters are retained, not assumed to be
@@ -75,20 +156,20 @@ See also the Garmin FIT SDK developer forum discussion of change-based
 monitoring intensity:
 https://forums.garmin.com/developer/fit-sdk/f/discussion/287708/what-does-intensity-in-fit-monitoring-mean
 
-## ActiLab workflow
+## Using a locally prepared CSV in ActiLab
 
 1. Review `conversion_report.json` and the `*_daily_qc.csv` reports; the
    16-hour column is coverage, not a confirmed wear-time calculation.
 2. Upload **one** `*_activity_proxy*.csv` (not the accompanying daily QC CSV)
    at Step 1. CSV auto mapping recognizes `timestamp` and
-   `consumer_activity_proxy`. If mapping manually, choose those columns.
+   `consumer_activity_proxy`. Tagged proxy CSVs require these original columns. Do not rename or remove them.
 3. Use Auto/Original (one-minute native sampling), no raw-signal processing,
    non-wear method None. Prepared proxies are not additive counts. Van Hees,
    ActiPy-inspired, Choi and Troiano are not appropriate.
 4. Inspect Initial QC, timestamp range, missingness, and activity preview.
    Do not relax 16-hour daily validity thresholds by default.
-5. Select rhythm/amplitude metrics (IS, IV, RA, L5/M10, CPD, cosinor where
-   supported by coverage). These characterize the activity classification
+5. Select rhythm/amplitude metrics (IS, IV, RA, L5/M10, cosinor where
+   supported by coverage). ActiLab forces metric binarization off for this already-binary signal (the traditional count threshold of 4 would erase all active minutes). These characterize the activity classification
    signal, not movement magnitude. Average daily activity on the binary
    scale denotes average activity classification, not steps or acceleration.
    Sleep/SRI outputs and count-dependent fragmentation (pRA/pAR/kRA/kAR) return
@@ -104,3 +185,15 @@ accelerometer streaming/logging for supported models subject to approval:
 https://developer.garmin.com/health-sdk/. Fitbit's documented intraday API
 offers finer-grained **processed** activity data:
 https://dev.fitbit.com/build/reference/web-api/intraday/.
+
+## Test examples
+
+The automatic conversion endpoint was exercised with the supplied Garmin and
+Fitbit export structures using a fixed UTC-05:00 clock. Fitbit produced 27,457
+observed minutes across a 41,973-minute grid, with 15 dates meeting 16 hours
+of available classification. Garmin produced 2,801 observed minutes across
+a 12,474-minute grid (0 dates meeting 16 hours); bounded reconstruction
+added 3,853 inferred minutes (still 0 qualifying dates). These counts are
+coverage checks of example files, not validation of device algorithms or
+proof of wear. A successful conversion need not have enough data to compute
+all rhythm metrics.
