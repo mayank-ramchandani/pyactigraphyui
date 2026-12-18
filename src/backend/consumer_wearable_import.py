@@ -5,6 +5,7 @@ artifacts. The original account archive is removed by the existing job manager
 when the worker finishes, whether successful or unsuccessful.
 """
 from pathlib import Path
+from typing import Optional
 from datetime import datetime, timezone
 import contextlib
 import shutil
@@ -14,7 +15,7 @@ import zipfile
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from .consumer_wearable_converter import convert, offset_zone
+from .consumer_wearable_converter import CONVERTER_VERSION, convert, offset_zone
 from .job_manager import create_job_record, get_job, get_job_artifact_path, get_job_result, job_runtime_info, submit_job, update_job
 
 router = APIRouter()
@@ -85,12 +86,25 @@ def _worker(job_id: str, source: Path, directory: Path, offset: str, mode: str):
             source.unlink()
 
 
+@router.get("/api/jobs/consumer-wearable/convert")
+def consumer_wearable_capabilities():
+    """Check the exact upload path without uploading a wearable archive."""
+    return JSONResponse(
+        content={"ok": True, "consumer_wearable_import": True,
+                 "converter_version": CONVERTER_VERSION,
+                 "max_upload_bytes": MAX_UPLOAD_BYTES,
+                 "supported_extensions": [".zip", ".fit"],
+                 "runtime": job_runtime_info()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.post("/api/jobs/consumer-wearable/convert")
 def start_consumer_wearable_conversion(
     file: UploadFile = File(...),
     utcOffset: str = Form("+00:00"),
     garminMode: str = Form("observed"),
-    jobId: str | None = Form(None),
+    jobId: Optional[str] = Form(None),
 ):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".zip", ".fit"}:

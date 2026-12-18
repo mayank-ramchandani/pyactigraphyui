@@ -1,5 +1,10 @@
 # Where ActiLab's automatic processing comes from — by file type
 
+### Garmin and Fitbit uploads
+
+Original supported Garmin Connect ZIP/wellness FIT and Fitbit Google Takeout ZIP exports can be selected in Step 1. The backend automatically converts each to an original, 60-second binary activity classification CSV and a separate coverage report; the generated CSV is used for every subsequent step. Select a fixed UTC offset and observed-only Garmin (default) or optional explicitly flagged bounded reconstruction. Missing minutes stay missing; no raw acceleration, non-wear estimator, sleep scoring, or count-dependent fragmentation is applied. See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for methods, compatible metrics, privacy, safety limits and the local alternative.
+
+
 **Applies to the code supplied 10 December 2026.** This is a description of *what the installed code actually does*, not a claim of GGIR compatibility or device-specific validation. In the user interface, “Auto / Recommended source” means *select a sensible available activity channel for the file* — **not** “run the full GGIR pipeline automatically.”
 
 ## Where the software and method definitions come from

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from importlib import metadata as distribution_metadata
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -39,7 +39,7 @@ def _scalars(results: dict) -> dict:
     return values
 
 
-def build_release_tables(analysis_raw: Any, results: dict, data_quality: dict, *, source_name: str, analysis_config: dict | None = None) -> dict:
+def build_release_tables(analysis_raw: Any, results: dict, data_quality: dict, *, source_name: str, analysis_config: Optional[dict] = None) -> dict:
     """Make one row per quality window and one row per participant/recording.
 
     Uses cleaned epoch mask rather than unmasked/entire-recording source data.
@@ -116,9 +116,9 @@ def _version(name: str):
 
 def effective_methods_manifest(*, file_names: list[str], reader_type: str, activity_mapping: dict,
                                settings: dict, analysis_config: dict, data_quality: dict,
-                               provenance: dict, participant_join: dict | None = None,
-                               csv_mapping: dict | None = None, csv_separator: str = ",",
-                               results: dict | None = None) -> dict:
+                               provenance: dict, participant_join: Optional[dict] = None,
+                               csv_mapping: Optional[dict] = None, csv_separator: str = ",",
+                               results: Optional[dict] = None) -> dict:
     """Always store resolved defaults AND overrides (never only user changes)."""
     from .activity_mapping import normalize_activity_signal_settings
     from .data_quality import resolve_data_quality_settings

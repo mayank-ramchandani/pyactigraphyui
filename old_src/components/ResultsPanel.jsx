@@ -398,6 +398,7 @@ export default function ResultsPanel({
   selectedAnalysisFileNames = [],
   setSelectedAnalysisFileNames = () => {},
   participantFileMode = "separate",
+  consumerProxy = false,
   setParticipantFileMode = () => {},
   multiFileResults = [],
   resultsGenerated,
@@ -500,7 +501,7 @@ export default function ResultsPanel({
             <div>
               <div style={{ fontWeight: 800 }}>Files selected for analysis</div>
               <div style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>
-                {participantFileMode === "join" ? "Joined participant mode is active for the entire workflow. All uploaded actigraphy files below are included in the same timestamp-preserving participant timeline." : "Choose which recordings to analyze independently. You can switch to joined participant mode only when every uploaded file belongs to the same participant."}
+                {consumerProxy ? "Consumer wearable exports are analyzed independently. Joining different classifications or reconstructed variants is not permitted." : participantFileMode === "join" ? "Joined participant mode is active for the entire workflow. All uploaded actigraphy files below are included in the same timestamp-preserving participant timeline." : "Choose which recordings to analyze independently. You can switch to joined participant mode only when every uploaded file belongs to the same participant."}
               </div>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
@@ -525,7 +526,7 @@ export default function ResultsPanel({
                   </span>
                 </label>
                 <label style={{ display: "flex", gap: 9, alignItems: "flex-start", cursor: "pointer", border: participantFileMode === "join" ? "2px solid #2563eb" : "1px solid #cbd5e1", borderRadius: 12, padding: 12, background: participantFileMode === "join" ? "white" : "#f8fafc" }}>
-                  <input type="radio" name="participant-file-mode" value="join" checked={participantFileMode === "join"} onChange={() => setParticipantFileMode("join")} style={{ marginTop: 3 }} />
+                  <input type="radio" name="participant-file-mode" value="join" disabled={consumerProxy} checked={participantFileMode === "join"} onChange={() => setParticipantFileMode("join")} style={{ marginTop: 3 }} />
                   <span>
                     <strong>Join as one participant timeline</strong>
                     <span style={{ display: "block", color: "#475569", fontSize: 13, marginTop: 3, lineHeight: 1.5 }}>Use only when all uploaded files are from the same participant. This is an end-to-end mode. Each file is reduced independently to the same analytical epoch before timestamp joining; real gaps are preserved. Different native accelerometer rates are retained in provenance and assessed according to the selected activity basis.</span>

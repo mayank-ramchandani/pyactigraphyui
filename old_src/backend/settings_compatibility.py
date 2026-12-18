@@ -16,6 +16,12 @@ def settings_compatibility_profile(raw: Any, reader_type: str, native_rate_looku
     mapping = raw_mapping_metadata(raw)
     source = mapping.get("source", "")
     xyz = getattr(raw, "_ui_tabular_xyz_info", None) or {}
+    if source == "consumer_wearable_binary_proxy":
+        provenance = mapping.get("consumer_provenance") or {}
+        # Distinguish vendor/method/clock for reusable protocols; no personal IDs.
+        source = ":".join([source, *(str(provenance.get(key, "unknown")) for key in (
+            "consumer_device", "consumer_conversion_method", "consumer_utc_offset",
+            "consumer_reconstruction_limit_minutes", "consumer_converter_version"))])
     is_raw = bool(xyz) or source in {
         "actipy_raw_axes", "pygt3x_streaming_raw_axes", "direct_geneactiv_streaming_acc",
         "csv_xyz_unautomatically_calibrated",

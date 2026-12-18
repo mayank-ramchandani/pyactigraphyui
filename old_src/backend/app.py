@@ -325,7 +325,10 @@ async def _feedback_cleanup_loop() -> None:
             )
 
 
+from .consumer_wearable_import import router as consumer_wearable_router
+
 app = FastAPI()
+app.include_router(consumer_wearable_router)
 
 
 @app.on_event("startup")
@@ -874,6 +877,8 @@ def _load_native_supported_file(
         if all(mapping.get(field) for field in ("x_col", "y_col", "z_col")) and not mapping.get("activity_col"):
             from .tabular_xyz import load_xyz_as_baseraw
             frame = read_tabular_file(file_path, sep=csv_separator or ",")
+            if "consumer_activity_proxy" in frame.columns:
+                raise ValueError("Consumer wearable activity proxies cannot be remapped as raw acceleration.")
             raw = load_xyz_as_baseraw(
                 frame, mapping, name=Path(file_path).name,
                 epoch_seconds=int((activity_signal_settings or {}).get("epoch_seconds", 30)),
@@ -928,9 +933,11 @@ def _load_native_supported_file(
             mapping_details.update({
                 "source": "consumer_wearable_binary_proxy", "units": "binary_activity_classification",
                 "label": "Consumer wearable binary activity proxy", "available_mappings": ["auto", "original"],
-                "note": "Manufacturer-derived classification; not acceleration, device counts, or validated sleep input.",
+                "note": "Manufacturer-derived classification; not acceleration, device counts, or validated sleep input. Already binary: metric re-binarization is disabled.",
+                "metric_binarization": False,
                 "observed_rows": raw.metadata.get("consumer_observed_rows"),
                 "inferred_rows": raw.metadata.get("consumer_inferred_rows"),
+                "consumer_provenance": raw.metadata.get("consumer_provenance", {}),
             })
         raw.metadata = {
             **(getattr(raw, "metadata", None) or {}),
@@ -3100,7 +3107,7 @@ def analyze_basic(
 
             warnings = list(data_quality.get("warnings") or []) + list(warnings or [])
             if getattr(raw, "_ui_consumer_activity_proxy", False):
-                warnings.append("Consumer wearable binary activity proxy: interpret rhythm and amplitude metrics as classification-derived, not raw acceleration. Sleep scoring and count-dependent fragmentation metrics are unavailable; use manufacturer sleep summaries separately.")
+                warnings.append("Consumer wearable binary activity proxy: interpret rhythm and amplitude metrics as classification-derived, not raw acceleration. Metric re-binarization is disabled to preserve the original 0/1 values. Sleep scoring and count-dependent fragmentation metrics are unavailable; use manufacturer sleep summaries separately.")
                 if mapping_details.get("inferred_rows"):
                     warnings.append(f"This input includes {mapping_details['inferred_rows']} inferred minutes. Compare with the observed-only file and report the reconstruction method.")
 

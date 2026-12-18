@@ -1246,6 +1246,12 @@ def _compute_waso_and_efficiency(score, windows, window_quality=None, minimum_co
 
 def compute_metric(raw, metric_id, params=None):
     params = params or {}
+    if getattr(raw, "_ui_consumer_activity_proxy", False):
+        # Already binary. Reapplying the default count threshold (4) would
+        # turn every active observation into inactive and invalidate metrics.
+        if metric_id in {"pra", "par", "kra", "kar"}:
+            return None
+        params = {**params, "binarize": False, "threshold": 0}
 
     if metric_id in {"is", "iv", "ism", "ivm", "isp", "ivp", "rap", "l5p", "m10p"}:
         if _consecutive_valid_day_count(raw) < _minimum_valid_days_for_rhythm(raw):
@@ -1647,6 +1653,8 @@ def _run_basic_pyactigraphy_analysis_single(raw, metric_requests=None, family_re
     for item in metric_requests:
         metric_id = item.get("id")
         params = item.get("params", {}) or {}
+        if getattr(raw, "_ui_consumer_activity_proxy", False):
+            params = {**params, "binarize": False, "threshold": 0}
         if metric_id not in rest_and_fragmentation_ids:
             continue
         if getattr(raw, "_ui_consumer_activity_proxy", False) and metric_id in {"pra", "par", "kra", "kar"}:

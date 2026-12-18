@@ -71,4 +71,4 @@ Large raw files can take longer to upload, preview, and analyse. Keep the browse
 
 ## Garmin and Fitbit consumer wearable exports
 
-See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for the local converter, prepared binary activity proxies, data-quality checks, and limitations. Raw XYZ is not recovered from these archives.
+Upload supported Garmin Connect ZIP/wellness FIT or Fitbit Google Takeout ZIP files directly in Step 1. ActiLab automatically converts these to a one-minute binary activity proxy and coverage CSV in a background job; subsequent steps use the prepared recording. See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for online import, local privacy-preserving conversion, exact methods, QC, and metric limitations. Raw XYZ is not recovered from these archives.

@@ -9,7 +9,7 @@ available as explicit alternatives.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .raw_signal_processing import normalize_raw_signal_settings
 
@@ -152,7 +152,7 @@ def normalize_activity_signal_settings(value: Any, activity_mapping: Any = "auto
     }
 
 
-def mapping_metadata(requested: Any, resolved: str | None = None, **extra: Any) -> Dict[str, Any]:
+def mapping_metadata(requested: Any, resolved: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
     requested_norm = normalize_activity_mapping(requested)
     resolved_norm = normalize_activity_mapping(resolved or requested_norm)
     option = ACTIVITY_MAPPING_OPTIONS[resolved_norm]

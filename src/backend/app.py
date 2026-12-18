@@ -441,6 +441,8 @@ def version():
             "gt3x_light_content_detection": True,
             "gt3x_streaming_lux_extraction": True,
             "background_light_analysis_jobs": True,
+            "consumer_wearable_import": True,
+            "consumer_wearable_import_preflight": True,
         },
         "runtime": job_runtime_info(),
     }

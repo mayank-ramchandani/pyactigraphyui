@@ -87,6 +87,18 @@ observed, inferred and missing coverage by analysis-clock date and whether
 16 hours are available. A missing minute is never treated as zero, and a
 classified or inferred minute is not proof of device wear.
 
+## Troubleshooting: "Not Found"
+
+If the online import reports an HTTP 404, the frontend is reaching a route
+that the server cannot find. This does not necessarily indicate a malformed export.
+The updated importer checks the backend's availability before transmitting a
+ZIP/FIT file. If the check fails, ask the deployment administrator to verify
+that the matching backend release is active and the frontend points to it.
+If an upload is accepted but job polling or CSV retrieval fails, a different
+backend revision/replica or expired job artifacts may be responsible. The
+error identifies the failed phase. The prepared CSV from local conversion
+can still be uploaded directly while the online service is being corrected.
+
 ## Local preparation (privacy-preserving fallback)
 
 The source package contains the standalone `src/assets/consumer_wearable_converter.py`

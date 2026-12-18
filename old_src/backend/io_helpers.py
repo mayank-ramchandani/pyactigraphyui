@@ -829,6 +829,9 @@ def load_custom_tabular(
 ):
     df = read_tabular_file(file_path, sep=sep)
 
+    tagged_proxy = "consumer_activity_proxy" in df.columns
+    if tagged_proxy and require_activity and (activity_col != "consumer_activity_proxy" or timestamp_col != "timestamp" or time_col):
+        raise ValueError("Consumer wearable CSVs must use their original timestamp and consumer_activity_proxy columns.")
     if timestamp_col not in df.columns:
         raise ValueError("Timestamp column '{}' not found.".format(timestamp_col))
 
@@ -855,6 +858,12 @@ def load_custom_tabular(
         time_source = timestamp_col
 
     work[time_source] = parse_tabular_timestamps(work[time_source])
+    if tagged_proxy and require_activity:
+        parsed = work[time_source]
+        if parsed.isna().any() or parsed.duplicated().any():
+            raise ValueError("Consumer wearable CSV contains invalid or duplicate timestamps.")
+        if not parsed.sort_values().diff().dropna().eq(pd.Timedelta(minutes=1)).all():
+            raise ValueError("Consumer wearable CSV must retain the complete 60-second grid, including missing rows.")
     work = work.dropna(subset=[time_source]).sort_values(time_source)
 
     out = pd.DataFrame(index=pd.DatetimeIndex(work[time_source]))
@@ -875,8 +884,19 @@ def load_custom_tabular(
         out.attrs["consumer_activity_proxy"] = True
         if "observation_status" in work.columns:
             statuses = work["observation_status"].astype(str).str.lower()
+            if not statuses.isin(["observed", "inferred", "missing"]).all() or not (statuses.eq("missing").to_numpy() == out["activity"].isna().to_numpy()).all():
+                raise ValueError("Consumer wearable observation_status does not match the activity values.")
             out.attrs["consumer_observed_rows"] = int(statuses.eq("observed").sum())
             out.attrs["consumer_inferred_rows"] = int(statuses.eq("inferred").sum())
+        provenance = {}
+        for field in ("consumer_device", "consumer_conversion_method", "consumer_utc_offset",
+                      "consumer_reconstruction_limit_minutes", "consumer_converter_version"):
+            if field in work.columns:
+                values = work[field].astype(str).unique()
+                if len(values) != 1 or len(values[0]) > 100:
+                    raise ValueError("Consumer wearable provenance must be constant within one recording.")
+                provenance[field] = str(values[0])
+        out.attrs["consumer_provenance"] = provenance
     light_columns = _detect_light_column_map(list(work.columns))
     if light_col:
         if light_col not in work.columns:
@@ -1019,7 +1039,8 @@ def build_baseraw_from_dataframe(
         raw._ui_consumer_activity_proxy = True
         raw.metadata.update({"consumer_activity_proxy": True,
             "consumer_observed_rows": df.attrs.get("consumer_observed_rows"),
-            "consumer_inferred_rows": df.attrs.get("consumer_inferred_rows")})
+            "consumer_inferred_rows": df.attrs.get("consumer_inferred_rows"),
+            "consumer_provenance": df.attrs.get("consumer_provenance", {})})
 
     if "nonwear" in work.columns:
         source_column = str(df.attrs.get("nonwear_source_column", "nonwear"))

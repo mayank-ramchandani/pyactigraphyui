@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import wearableConverterUrl from "../assets/consumer_wearable_converter.py?url";
+import { isConsumerExport, isConsumerProxy, validFixedOffset, CONSUMER_UPLOAD_LIMIT, downloadPreparedFile } from "../services/consumerWearableImport";
 
 const acceptedActigraphyExtensions = [
   ".agd",
@@ -17,6 +18,8 @@ const acceptedActigraphyExtensions = [
   ".tal",
   ".txt",
   ".gz",
+  ".zip",
+  ".fit",
 ];
 
 function getExtension(name) {
@@ -40,16 +43,25 @@ export default function FileSelectionPanel({
   fileError,
   setFileError,
   onActigraphyFilesChange,
+  onConsumerFilesImport,
+  consumerImportBusy = false,
+  consumerImportProgress = "",
+  consumerImportReports = [],
   onCsvNeedsMapping,
   showManualMapping = false,
   setShowManualMapping = () => {},
 }) {
   const [uploadError, setUploadError] = useState("");
   const [uploadHelpOpen, setUploadHelpOpen] = useState(false);
+  const [utcOffset, setUtcOffset] = useState("+00:00");
+  const [garminMode, setGarminMode] = useState("observed");
+  const [authorized, setAuthorized] = useState(false);
   const actigraphyFiles = uploadedFiles.actigraphy || [];
-  const hasCsvActigraphy = actigraphyFiles.length > 0 && actigraphyFiles.every((file) => getExtension(file.name) === ".csv");
+  const containsProxy = actigraphyFiles.some(isConsumerProxy);
+  const hasCsvActigraphy = !containsProxy && actigraphyFiles.length > 0 && actigraphyFiles.every((file) => getExtension(file.name) === ".csv");
 
-  const handleFiles = (fileList) => {
+  const handleFiles = async (fileList) => {
+    if (consumerImportBusy) return;
     const files = Array.from(fileList || []);
     setUploadError("");
     setFileError?.("");
@@ -67,6 +79,20 @@ export default function FileSelectionPanel({
         return;
       }
 
+      if (files.some(isConsumerExport)) {
+        let message = "";
+        if (!files.every(isConsumerExport)) message = "Select only Garmin/Fitbit ZIP or FIT exports in this upload; select normal actigraphy recordings separately.";
+        else if (!authorized) message = "Confirm authorization in the Garmin / Fitbit import settings before uploading an account export.";
+        else if (!validFixedOffset(utcOffset)) message = "Enter a fixed UTC offset in +HH:MM or -HH:MM format.";
+        else if (files.some(file => file.size > CONSUMER_UPLOAD_LIMIT)) message = "Online conversion is limited to 100 MiB per archive. Use the local converter for larger files.";
+        if (message) { setUploadError(message); setFileError?.(message); return; }
+        await onConsumerFilesImport?.(files, { utcOffset, garminMode });
+        return;
+      }
+      if (files.some(isConsumerProxy) && !files.every(isConsumerProxy)) {
+        const message = "Select consumer activity proxy CSVs separately from ordinary actigraphy recordings.";
+        setUploadError(message); setFileError?.(message); return;
+      }
       const extensions = [...new Set(files.map((file) => getExtension(file.name)))];
       if (extensions.length > 1) {
         const message = "Please upload only one actigraphy file type at a time. Multiple files are allowed, but they must all have the same extension.";
@@ -92,23 +118,54 @@ export default function FileSelectionPanel({
         Upload actigraphy recordings here. Sleep diaries, masks, start/stop files, light files, and other sensor files are added later in the step where they are used.
       </p>
 
-      <details style={{ marginBottom: 16, padding: "12px 14px", border: "1px solid #bfdbfe", borderRadius: 12, background: "#f8fafc" }}>
-        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Garmin Connect / Fitbit Takeout exports</summary>
-        <p style={{ fontSize: 14, color: "#475569", lineHeight: 1.6 }}>
-          Prepare a manufacturer export locally before uploading. The converter creates modular sensor CSVs,
-          a 60-second binary activity proxy and daily coverage reports; it does not reconstruct raw acceleration.
-          Only upload the prepared activity-proxy CSV here. Keep the original account archive on your computer.
+      <div style={{ marginBottom: 16, padding: "14px 16px", border: "1px solid #bfdbfe", borderRadius: 12, background: "#f8fafc" }}>
+        <strong>Garmin Connect / Fitbit Takeout uploads</strong>
+        <p style={{ fontSize: 13, color: "#475569", lineHeight: 1.55 }}>
+          Select the original export ZIP (or an individual Garmin wellness FIT) in the file picker below.
+          ActiLab converts it once into a 60-second activity CSV and coverage report, then uses that CSV for every workflow step.
+          Archive contents may include account identifiers and sensitive health data; upload only authorized, de-identified data.
         </p>
-        <a href={wearableConverterUrl} download="consumer_wearable_converter.py">Download local Python converter</a>
-        <p style={{ fontSize: 13, color: "#475569" }}>Requires Python and pandas. Run:</p>
-        <code style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere", padding: 8, background: "white", borderRadius: 6 }}>python consumer_wearable_converter.py export.zip --out prepared</code>
-        <p style={{ fontSize: 13, color: "#475569", lineHeight: 1.5 }}>Use Auto / Original, 60-second native epochs, and no algorithmic non-wear detection. Analyze devices and the observed-only versus bounded Garmin variants separately. Sleep scoring and acceleration-derived measures are not supported for these classifications. Missing minutes remain missing; the default 16-hour QC criterion is not relaxed.</p>
-      </details>
+        <div className="two-option-grid" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12, marginBottom: 10 }}>
+          <label style={{ fontSize: 13, fontWeight: 700 }}>
+            Analysis clock (fixed UTC offset)
+            <input value={utcOffset} disabled={consumerImportBusy} onChange={e => setUtcOffset(e.target.value)} placeholder="+00:00" style={{width:"100%", boxSizing:"border-box", padding:8, display:"block", marginTop:5}}/>
+            <span style={{display:"block", fontWeight:400, color:"#64748b", marginTop:3}}>Default UTC. Use the participant's known constant offset, e.g. -05:00.</span>
+          </label>
+          <label style={{ fontSize: 13, fontWeight: 700 }}>
+            Garmin activity reconstruction
+            <select value={garminMode} disabled={consumerImportBusy} onChange={e => setGarminMode(e.target.value)} style={{width:"100%", padding:8, display:"block", marginTop:5}}>
+              <option value="observed">Observed only (recommended)</option>
+              <option value="bounded">Exploratory bounded reconstruction</option>
+            </select>
+            <span style={{display:"block", fontWeight:400, color:"#64748b", marginTop:3}}>Optional HR-supported inference, max 30 minutes. Every inferred epoch is flagged. Fitbit is unaffected.</span>
+          </label>
+        </div>
+        <label style={{display:"flex", gap:8, alignItems:"flex-start", fontSize:13, color:"#334155"}}>
+          <input type="checkbox" checked={authorized} disabled={consumerImportBusy} onChange={e => setAuthorized(e.target.checked)} style={{marginTop:2}} />
+          I am authorized to upload these account exports and have addressed participant identifiers and privacy requirements.
+        </label>
+        <p style={{fontSize:12,color:"#64748b",marginBottom:0}}>Online: 100 MiB compressed per export. For private or larger exports, <a href={wearableConverterUrl} download="consumer_wearable_converter.py">download the local Python converter</a>.</p>
+      </div>
 
-      {actigraphyFiles.some((file) => /^(fitbit|garmin)_activity_proxy(?:_[^.]+)?\.csv$/i.test(file.name)) && (
+      {consumerImportBusy && <div role="status" aria-live="polite" style={{marginBottom:14,padding:12,borderRadius:10,background:"#eff6ff",color:"#1e40af",fontWeight:700}}>{consumerImportProgress || "Preparing wearable activity CSV…"}</div>}
+
+      {consumerImportReports.map((item, i) => (
+        <div key={item.file.name} style={{marginBottom:12,padding:14,border:"1px solid #bbf7d0",borderRadius:12,background:"#f0fdf4"}}>
+          <strong>{item.sourceName} → {item.file.name}</strong>
+          <p style={{fontSize:13,color:"#334155",margin:"6px 0"}}>{item.report.device === "fitbit" ? "Fitbit activity classifications" : item.report.garmin_mode === "bounded" ? "Garmin bounded reconstruction" : "Garmin observed intensity"} · UTC{item.report.analysis_fixed_utc_offset} · 60-second epochs</p>
+          <p style={{fontSize:13,color:"#334155",margin:"6px 0"}}>{item.report.activity.observed_minutes.toLocaleString()} observed, {item.report.activity.inferred_minutes.toLocaleString()} inferred, {(item.report.activity.grid_minutes - item.report.activity.available_minutes).toLocaleString()} missing minutes; {item.report.activity.days_with_16h} days with ≥16 hours of available activity.</p>
+          {item.report.activity.days_with_16h === 0 && <p style={{color:"#92400e",fontSize:13}}>No days meet the default 16-hour coverage criterion. The threshold is not automatically lowered.</p>}
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <button type="button" onClick={() => downloadPreparedFile(item.file)}>Download prepared CSV</button>
+            <button type="button" onClick={() => downloadPreparedFile(item.coverage)}>Download coverage CSV</button>
+          </div>
+        </div>
+      ))}
+
+      {containsProxy && (
         <div role="note" style={{ marginBottom: 14, padding: 12, borderRadius: 12, background: "#fffbeb", border: "1px solid #fcd34d", color: "#78350f", fontSize: 13 }}>
-          Consumer wearable proxy: this is a manufacturer-derived activity classification (0/1), not calibrated actigraphy.
-          Keep recordings separate and review daily coverage. Use manufacturer sleep summaries outside ActiLab.
+          Consumer wearable activity is a manufacturer-derived binary proxy (0/1), not calibrated actigraphy.
+          Recordings are analyzed separately. Raw processing, algorithmic non-wear detection and sleep scoring are unavailable.
         </div>
       )}
 
@@ -148,7 +205,7 @@ export default function FileSelectionPanel({
             <div style={{ fontWeight: 800, color: "#1e3a8a", marginBottom: 4 }}>Accepted actigraphy files</div>
             <div>Supported actigraphy file types: {acceptedActigraphyExtensions.join(", ")}. ActiGraph .gt3x, GENEActiv .bin and Axivity .cwa recordings are inspected for embedded light later on the Other Sensors page.</div>
             <div style={{ fontWeight: 800, color: "#1e3a8a", marginTop: 10, marginBottom: 4 }}>Multiple files allowed</div>
-            <div>Multiple actigraphy files can be uploaded together when they use the same extension. Choose whether they are separate recordings or files from one participant that should be joined by their real timestamps. Joined mode applies throughout the workflow. Each file is processed independently to a common analytical epoch before joining. Different native accelerometer sampling rates are retained in provenance and trigger metric-specific information or warnings; incompatible source/device activity is rejected.</div>
+            <div>Multiple ordinary actigraphy files can be uploaded together when they use the same extension. Consumer export ZIP/FIT files are converted separately and never joined. Choose whether they are separate recordings or files from one participant that should be joined by their real timestamps. Joined mode applies throughout the workflow. Each file is processed independently to a common analytical epoch before joining. Different native accelerometer sampling rates are retained in provenance and trigger metric-specific information or warnings; incompatible source/device activity is rejected.</div>
           </div>
         )}
         <div style={{ fontWeight: 800, fontSize: 17 }}>Actigraphy files</div>
@@ -163,16 +220,17 @@ export default function FileSelectionPanel({
         <input
           type="file"
           multiple
+          disabled={consumerImportBusy}
           accept={acceptedActigraphyExtensions.join(",")}
           style={{ display: "none" }}
-          onChange={(event) => handleFiles(event.target.files)}
+          onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ""; void handleFiles(files); }}
         />
         <div style={{ marginTop: 14, display: "inline-block", padding: "9px 13px", borderRadius: 10, border: "1px solid #cbd5e1", background: "white", fontWeight: 700 }}>
           Choose actigraphy files
         </div>
       </label>
 
-      {actigraphyFiles.length > 1 && (
+      {actigraphyFiles.length > 1 && !containsProxy && (
         <div style={{ marginTop: 20, border: "1px solid #bfdbfe", borderRadius: 16, padding: 16, background: "#eff6ff" }}>
           <div style={{ fontWeight: 800, marginBottom: 6 }}>How should these files be treated?</div>
           <div style={{ color: "#475569", fontSize: 13, lineHeight: 1.5, marginBottom: 12 }}>

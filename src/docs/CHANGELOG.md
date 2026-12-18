@@ -1,3 +1,13 @@
+## 2026-12-18 — Python 3.9 backend startup compatibility
+
+- Replaced incompatible PEP 604 union annotations with typing.Optional in the wearable upload route and four other backend modules. No changes to conversion algorithms or metric definitions.
+- Added a Python 3.9 syntax/annotation regression guard, route registration test and production Docker startup verification instructions.
+
+## 2026-12-17 — Consumer import backend compatibility check
+
+- Added a read-only availability endpoint on the exact consumer conversion URL, deployment version flags, a pre-upload check, and phase-specific errors for unavailable upload, job, and CSV endpoints.
+- Included a synthetic deployment smoke test exercising the online conversion and both CSV downloads, with no participant data.
+
 ## 2026-12-17 — Automatic Garmin / Fitbit upload and conversion
 
 - Step 1 accepts supported original consumer ZIP/FIT exports, uses a bounded background job to prepare activity and daily coverage CSVs, and automatically selects the generated recording.

@@ -257,7 +257,7 @@ def submit_job(job_id: str, worker: Callable[[], Dict[str, Any]]) -> None:
 
 def get_job_artifact_path(job_id: str, filename: str = "processed_activity.zip") -> Optional[Path]:
     """Return a known export artifact, never an arbitrary caller-provided path."""
-    if filename != "processed_activity.zip":
+    if filename not in {"processed_activity.zip", "consumer_activity.csv", "consumer_coverage.csv"}:
         return None
     try:
         directory = _job_dir(job_id).resolve()

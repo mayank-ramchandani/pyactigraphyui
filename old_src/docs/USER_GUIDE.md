@@ -1,5 +1,10 @@
 # User guide
 
+### Garmin and Fitbit uploads
+
+Original supported Garmin Connect ZIP/wellness FIT and Fitbit Google Takeout ZIP exports can be selected in Step 1. The backend automatically converts each to an original, 60-second binary activity classification CSV and a separate coverage report; the generated CSV is used for every subsequent step. Select a fixed UTC offset and observed-only Garmin (default) or optional explicitly flagged bounded reconstruction. Missing minutes stay missing; no raw acceleration, non-wear estimator, sleep scoring, or count-dependent fragmentation is applied. See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for methods, compatible metrics, privacy, safety limits and the local alternative.
+
+
 This guide follows the ten pages in the application. For a standard first analysis, review preprocessing QC, keep the recommended analysis and activity settings, preview every recording, review warnings, and export the configuration with the results.
 
 ## Before you begin

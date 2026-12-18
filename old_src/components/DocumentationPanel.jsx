@@ -15,6 +15,8 @@ const DEFAULT_REPOSITORY_URL = "https://github.com/mayank-ramchandani/pyactigrap
 const DEFAULT_DOCS_URL = "https://github.com/mayank-ramchandani/pyactigraphyui/tree/main/src/docs";
 
 const FILE_ROWS = [
+  ["Garmin Connect .zip / wellness .fit", "FIT wellness Monitoring intensity, optional HR", "Original 60-second binary intensity", "Automatically converted. Observed only by default; optional flagged bounded reconstruction."],
+  ["Fitbit Google Takeout .zip", "Timestamped activity-level classifications, optional steps/HR", "Original 60-second binary activity", "Automatically converted; absent classifications stay missing."],
   ["GENEActiv .bin", "Raw X/Y/Z acceleration, with embedded light and temperature", "Recommended source / processed acc", "ENMO, MAD, PIM, ZCM, and TAT are available. Embedded light is used only when present."],
   ["Axivity .cwa", "Raw X/Y/Z acceleration", "Processed acc", "ActiPy decodes native XYZ; ENMO, MAD, PIM, ZCM and TAT are available."],
   ["ActiGraph .gt3x", "Raw X/Y/Z acceleration, with optional lux", "Recommended source / processed acc", "Activity analysis still works when the file contains no light data."],
@@ -259,6 +261,16 @@ export default function DocumentationPanel({ onClose }) {
       <div style={{ display: "grid", gap: 14 }}>
         <Card title="Supported file patterns">
           <Table headers={["Format", "Typical content", "Recommended activity basis", "What to know"]} rows={FILE_ROWS} />
+        </Card>
+        <Card title="Automatic Garmin / Fitbit import">
+          <ol>
+            <li>In Step 1 choose a fixed analysis UTC offset (default UTC), confirm authorization/de-identification, and select the original supported export. Use Garmin observed-only by default, or choose the optional experimental bounded reconstruction.</li>
+            <li>ActiLab converts the archive on its server once in a background job. It automatically selects the generated activity CSV and offers downloads of that file and the daily coverage report. Each export is analyzed separately.</li>
+            <li>Fitbit recorded sedentary = 0, light/moderate/very active = 1. Garmin observed monitoring intensity zero = 0, positive = 1; conflicts remain missing. Bounded Garmin reconstruction carries a previous generic/sedentary binary state only between observations in the same FIT file, across gaps up to 30 minutes and with a valid heart-rate observation for the target minute. Inferred minutes are flagged; heart rate does not establish wear.</li>
+            <li>The one-minute grid preserves missing data, UTC timestamps, classification source and observed/inferred status. Review daily coverage; the default 16-hour threshold is unchanged. No raw acceleration is recovered. No additional raw/count non-wear detection, acceleration metrics, re-binarization, sleep scoring or count-dependent fragmentation is available. Rhythm/amplitude metrics describe the binary classifications, not raw acceleration.</li>
+            <li>100 MiB per upload, 512 MiB expanded archive, 128 MiB per member/aggregate Garmin FIT data, up to 366 days, at least two valid minutes. Unsupported structures are rejected. Account archives can contain personal identifiers; use the downloadable local converter where necessary. Original archives and temporary conversion files are removed after completed jobs or handled failures; prepared files follow existing retention.</li>
+          </ol>
+          See the detailed Consumer Wearable Import guide in the project documentation for the full CSV schema, processing rules and local converter instructions.
         </Card>
         <Card title="CSV and text files">
           The application first tries to identify timestamp, existing activity/counts, raw X/Y/Z axes, light, temperature, and non-wear columns automatically. Turn on manual CSV mapping only when the detected columns are incorrect. Confirm the preview before continuing.
