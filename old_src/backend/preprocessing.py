@@ -1,3 +1,5 @@
+from typing import Optional
+
 import numpy as np
 import pandas as pd
 
@@ -28,7 +30,7 @@ def filter_days(df, mode="all"):
     return df
 
 
-def normalize_period_string(value: str | None, default="7D"):
+def normalize_period_string(value: Optional[str], default="7D"):
     if value is None or str(value).strip() == "":
         return default
     return str(value).strip()

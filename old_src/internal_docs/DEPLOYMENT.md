@@ -18,8 +18,78 @@ For this revision, confirm:
 "background_light_preview_jobs": true,
 "gt3x_light_content_detection": true,
 "gt3x_streaming_lux_extraction": true,
-"background_light_analysis_jobs": true
+"background_light_analysis_jobs": true,
+"consumer_wearable_import": true,
+"consumer_wearable_import_preflight": true
 ```
+
+## Python 3.9 startup compatibility
+
+The production Dockerfile uses `python:3.9-slim`. Use
+`typing.Optional[T]` or `typing.Union[A, B]` for backend type annotations,
+including FastAPI route parameters. Python 3.10-style `T | None` annotations
+can raise TypeError at module import or when the framework resolves types.
+Adding postponed annotations alone does not guarantee FastAPI compatibility.
+
+Before deploying, build the existing Dockerfile and verify that its actual
+Python runtime can import the complete ASGI app and register the consumer
+routes (run from the Git repository root):
+
+```powershell
+docker build -t actilab:startup-check .
+docker run --rm --entrypoint python actilab:startup-check -c "from src.backend.app import app; p=app.openapi()['paths']; assert 'post' in p['/api/jobs/consumer-wearable/convert']; assert 'get' in p['/api/jobs/consumer-wearable/convert']; print('Backend import and route registration passed')"
+```
+
+A successful Docker image build does not guarantee that the server will
+start. Run the startup check before pushing the image to production, and
+then confirm the active revision via the read-only availability endpoint.
+The unit test `backend.tests.test_python39_compatibility` additionally
+checks Python 3.9 grammar and rejects incompatible union annotations in
+production backend modules. This static check is not a replacement for
+running the production image.
+
+## Garmin / Fitbit upload deployment verification
+
+Deploy the matching frontend **and** backend source. In particular, the backend
+image must include `src/backend/consumer_wearable_import.py` and
+`src/backend/consumer_wearable_converter.py`, and the running ASGI application
+must register the consumer router through `src/backend/app.py`. Deploy a new
+Azure Container Apps revision using the updated image; ensure traffic is routed
+to the expected revision. A frontend-only deployment cannot provide the new API.
+
+Check the **actual backend URL configured in VITE_API_BASE_URL**, not the
+frontend URL. The following checks are read-only and do not upload health data:
+
+```powershell
+$backend = "https://YOUR-ACTUAL-BACKEND-HOST"
+Invoke-RestMethod "$backend/api/version"
+Invoke-RestMethod "$backend/api/jobs/consumer-wearable/convert"
+```
+
+The second call must return HTTP 200 and JSON with
+`consumer_wearable_import: true`, `converter_version`, and `max_upload_bytes`.
+If OpenAPI is enabled, `/openapi.json` should list GET and POST on the exact
+`/api/jobs/consumer-wearable/convert` path. An HTTP 404 means the route is
+absent or not forwarded, not an invalid archive; HTTP 405 indicates that the
+preflight GET is not supported (for example, an older POST-only release).
+An HTML 200 generally indicates a frontend fallback or incorrect API base.
+Check the active Azure revisions, image tag/commit, ingress routing, and the
+configured frontend API base URL. If needed, rebuild the backend image before
+deploying it; simply restarting the old image cannot add the route.
+
+After the availability check succeeds, test the upload/status/download chain
+using a small synthetic archive, not participant data:
+
+```powershell
+python src/validation/check_consumer_import_deployment.py --backend-url "$backend" --synthetic-upload
+```
+
+The command uses the exact configured backend URL and preserves session cookies
+during polling and artifact retrieval. Without `--synthetic-upload` it only
+checks availability and server version. A job-status or artifact 404 after
+successful upload can indicate revision/replica mismatch or inaccessible job
+storage; use consistent active revisions, session affinity and persistent
+shared APP_DATA_DIR as appropriate.
 
 ## Frontend environment
 

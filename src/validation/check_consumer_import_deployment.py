@@ -29,6 +29,10 @@ def synthetic_archive():
             "2026-01-01T12:01:00Z,LIGHTLY_ACTIVE\n"
             "2026-01-01T12:03:00Z,MODERATELY_ACTIVE\n",
         )
+        z.writestr(
+            "Takeout/Google Health/Physical Activity_GoogleData/Heart Rate/heart_rate_test.csv",
+            "timestamp,beats per minute\n2026-01-01T12:00:15Z,70\n2026-01-01T12:01:15Z,80\n",
+        )
     return data.getvalue()
 
 
@@ -72,11 +76,15 @@ def verify(backend_url, synthetic_upload=False, timeout=90):
     status, capability = read_json(PATH)
     if status != 200 or capability.get("consumer_wearable_import") is not True:
         raise RuntimeError("Backend does not advertise consumer wearable import.")
+    if capability.get("consumer_sensor_analysis") is not True:
+        raise RuntimeError("Backend is not the sensor-enabled wearable import revision.")
     print("PASS: wearable import availability:", json.dumps(capability))
     _, version = read_json("/api/version")
     print("Backend version:", version.get("app_version"), "commit:", version.get("git_commit"))
     if version.get("features", {}).get("consumer_wearable_import") is not True:
         raise RuntimeError("Version endpoint does not advertise the same consumer import feature; check revision routing.")
+    if version.get("features", {}).get("consumer_sensor_analysis") is not True:
+        raise RuntimeError("Version endpoint does not advertise consumer sensor analysis; check revision routing.")
     if not synthetic_upload:
         return
 
@@ -117,6 +125,17 @@ def verify(backend_url, synthetic_upload=False, timeout=90):
         elif sum(int(r["missing_minutes"]) for r in rows) != 1:
             raise RuntimeError("Synthetic coverage report did not preserve missingness.")
         print(f"PASS: {kind} CSV retrieved and checked")
+    sensor_path = f"/api/jobs/{job_id}/consumer-wearable/sensors"
+    if result.get("sensor_download_url") != sensor_path:
+        raise RuntimeError("Sensor ZIP unavailable.")
+    status, ctype, raw = request(sensor_path)
+    if status != 200 or "application/zip" not in ctype:
+        raise RuntimeError("Sensor ZIP did not return a valid download.")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        rows = list(csv.DictReader(io.StringIO(z.read("consumer_sensor_daily.csv").decode("utf-8"))))
+        if not rows or rows[0]["sensor"] != "heart_rate" or int(rows[0]["observed_minutes"]) != 2 or float(rows[0]["mean"]) != 75:
+            raise RuntimeError("Unexpected daily heart-rate summary.")
+    print("PASS: sensor ZIP and daily heart-rate summary checked")
 
 
 def main():

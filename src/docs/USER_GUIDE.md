@@ -147,7 +147,7 @@ A file with no usable light still proceeds through activity analysis. Only the l
 
 ### Temperature and additional sensors
 
-Temperature and other sensor files can be attached for record-keeping, but the current version does not calculate temperature or generic sensor metrics. These files are labelled as not yet analysed.
+Consumer ZIP/FIT imports expose recognised heart rate, vendor HRV, breathing, oxygen saturation, temperature and stress streams where present. Step 8 lets you select each stream and inspect independent daily descriptive statistics and sample coverage; download native and daily CSVs in a ZIP. This is distinct from main activity QC and does not estimate HRV from BPM. See [Consumer wearable import](CONSUMER_WEARABLE_IMPORT.md) for methodology and limitations. Generic separate sensor attachments are still for record-keeping only.
 
 ## 9. Generate Results
 

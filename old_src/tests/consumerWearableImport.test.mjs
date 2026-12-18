@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {isConsumerExport,isConsumerProxy,validFixedOffset,convertedFileName,validateConsumerDownload,CONSUMER_UNSUPPORTED_METRICS} from "../services/consumerWearableImport.js";
+import {isConsumerExport,isConsumerProxy,validFixedOffset,convertedFileName,validateConsumerDownload,CONSUMER_UNSUPPORTED_METRICS,checkConsumerImportBackend,consumerImportErrorMessage,CONSUMER_CONVERSION_PATH} from "../services/consumerWearableImport.js";
 
 test("only original ZIP/FIT and recognized activity proxy names are selected", () => {
   assert(isConsumerExport({name:"EXPORT.ZIP"}));
@@ -23,4 +23,36 @@ test("artifact URL allowlist and incompatible metrics", () => {
   assert(CONSUMER_UNSUPPORTED_METRICS.has("sri"));
   assert(CONSUMER_UNSUPPORTED_METRICS.has("kra"));
   assert(!CONSUMER_UNSUPPORTED_METRICS.has("ra"));
+});
+
+test("wearable preflight checks exact route without uploading or caching", async () => {
+  const url = "https://backend.example/" + CONSUMER_CONVERSION_PATH;
+  const result = await checkConsumerImportBackend(url, async (path, options) => {
+    assert.equal(path, url);
+    assert.equal(options.method, "GET");
+    assert.equal(options.credentials, "include");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.body, undefined);
+    return { ok:true, status:200, json:async()=>({ok:true,consumer_wearable_import:true,max_upload_bytes:104857600}) };
+  });
+  assert.equal(result.max_upload_bytes,104857600);
+});
+
+test("preflight identifies old backend, wrong API URL and service failures", async () => {
+  const url = "https://backend.example/" + CONSUMER_CONVERSION_PATH;
+  for (const status of [404,405]) {
+    await assert.rejects(checkConsumerImportBackend(url, async()=>({status,ok:false})), /Deploy the matching backend revision/);
+  }
+  await assert.rejects(checkConsumerImportBackend(url, async()=>({status:503,ok:false})), /HTTP 503/);
+  await assert.rejects(checkConsumerImportBackend(url, async()=>({status:200,ok:true,json:async()=>{throw new Error("HTML")}})), /points to the backend/);
+  await assert.rejects(checkConsumerImportBackend(url, async()=>({status:200,ok:true,json:async()=>({ok:true})})), /does not advertise/);
+  await assert.rejects(checkConsumerImportBackend(url, async()=>{throw new Error("network")}), /Could not reach/);
+});
+
+test("404 errors identify the failing import stage", () => {
+  const error = Object.assign(new Error("Not Found"), {httpStatus:404});
+  assert.match(consumerImportErrorMessage(error,"upload"),/upload route/);
+  assert.match(consumerImportErrorMessage(error,"conversion job polling"),/status endpoint/);
+  assert.match(consumerImportErrorMessage(error,"CSV retrieval"),/CSV artifact/);
+  assert.equal(consumerImportErrorMessage(error,"availability check"),"Not Found");
 });

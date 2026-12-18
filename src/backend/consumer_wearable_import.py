@@ -1,7 +1,7 @@
 """One-time online preparation of consumer wearable exports.
 
-Only the selected derived activity CSV and its coverage report become job
-artifacts. The original account archive is removed by the existing job manager
+The selected activity CSV, coverage report and allowlisted sensor data
+become job artifacts. The original account archive is removed by the existing job manager
 when the worker finishes, whether successful or unsuccessful.
 """
 from pathlib import Path
@@ -15,12 +15,12 @@ import zipfile
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from .consumer_wearable_converter import CONVERTER_VERSION, convert, offset_zone
+from .consumer_wearable_converter import CONVERTER_VERSION, SENSOR_STREAMS, convert, offset_zone
 from .job_manager import create_job_record, get_job, get_job_artifact_path, get_job_result, job_runtime_info, submit_job, update_job
 
 router = APIRouter()
 MAX_UPLOAD_BYTES = 100 * 1024**2
-ARTIFACT_FILENAMES = {"activity": "consumer_activity.csv", "coverage": "consumer_coverage.csv"}
+ARTIFACT_FILENAMES = {"activity": "consumer_activity.csv", "coverage": "consumer_coverage.csv", "sensors": "consumer_sensors.zip"}
 
 
 def prepare_consumer_activity(source: Path, directory: Path, utc_offset: str, garmin_mode: str):
@@ -30,7 +30,7 @@ def prepare_consumer_activity(source: Path, directory: Path, utc_offset: str, ga
     offset_zone(utc_offset)
     with tempfile.TemporaryDirectory(prefix="wearable-conversion-", dir=directory) as tmp:
         prepared = Path(tmp)
-        report = convert(source, prepared, utc_offset, 30 if garmin_mode == "bounded" else 0, activity_only=True)
+        report = convert(source, prepared, utc_offset, 30 if garmin_mode == "bounded" else 0, activity_only=False, server_limits=True)
         outputs = report["activity_outputs"]
         selected = outputs[-1] if report["device"] == "garmin" and garmin_mode == "bounded" else outputs[0]
         if selected["available_minutes"] < 2:
@@ -41,6 +41,21 @@ def prepare_consumer_activity(source: Path, directory: Path, utc_offset: str, ga
             raise ValueError("Unsupported conversion result.")
         (prepared / activity_name).replace(directory / ARTIFACT_FILENAMES["activity"])
         (prepared / activity_name.replace(".csv", "_daily_qc.csv")).replace(directory / ARTIFACT_FILENAMES["coverage"])
+        # Only converter-generated, explicitly allowlisted sensor CSVs.
+        # No original archive, account settings, identifiers or arbitrary FIT messages.
+        if report.get("sensor_streams"):
+            with zipfile.ZipFile(directory / ARTIFACT_FILENAMES["sensors"], "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                for name in sorted({stream[0] for stream in SENSOR_STREAMS} |
+                                   {"consumer_sensor_daily.csv", "conversion_report.json",
+                                    "fitbit_UserSleeps_native.csv", "fitbit_UserSleepStages_native.csv",
+                                    "fitbit_steps_native.csv", "fitbit_activity_level_native.csv",
+                                    "fitbit_distance_native.csv", "fitbit_active_energy_burned_native.csv",
+                                    "fitbit_live_pace_native.csv", "fitbit_micro_stillness_native.csv",
+                                    "garmin_daily_summaries.csv", "garmin_sleep_summaries.csv",
+                                    "garmin_sleep_level_codes_native.csv", "garmin_monitoring_intensity_native.csv",
+                                    "garmin_cycle_counters_native.csv"}):
+                    if (prepared / name).is_file():
+                        bundle.write(prepared / name, arcname=name)
         return {"device": report["device"], "converter_version": report.get("converter_version"),
                 "activity": selected, "file_name": activity_name, "signal": report["signal"],
                 "source_kind": "fit" if source.suffix == ".fit" else "zip",
@@ -48,7 +63,9 @@ def prepare_consumer_activity(source: Path, directory: Path, utc_offset: str, ga
                 "reconstruction_limit_minutes": report.get("max_bounded_reconstruction_gap_minutes", 0),
                 "analysis_fixed_utc_offset": utc_offset,
                 "coverage_file_name": activity_name.replace(".csv", "_daily_qc.csv"),
-                "missing_data": report["missing_data"]}
+                "missing_data": report["missing_data"],
+                "sensor_streams": report.get("sensor_streams", []),
+                "fit_message_counts": report.get("fit_message_counts", {})}
 
 
 def _worker(job_id: str, source: Path, directory: Path, offset: str, mode: str):
@@ -58,6 +75,8 @@ def _worker(job_id: str, source: Path, directory: Path, offset: str, mode: str):
             "download_url": f"/api/jobs/{job_id}/consumer-wearable/activity",
             "coverage_download_url": f"/api/jobs/{job_id}/consumer-wearable/coverage",
         })
+        if converted["sensor_streams"]:
+            converted["sensor_download_url"] = f"/api/jobs/{job_id}/consumer-wearable/sensors"
         return {"http_status": 200, "content": converted}
     except (ValueError, zipfile.BadZipFile, NotImplementedError, RuntimeError) as exc:
         # Archive member names and source metadata can contain identifiers.
@@ -92,6 +111,7 @@ def consumer_wearable_capabilities():
     return JSONResponse(
         content={"ok": True, "consumer_wearable_import": True,
                  "converter_version": CONVERTER_VERSION,
+                 "consumer_sensor_analysis": True,
                  "max_upload_bytes": MAX_UPLOAD_BYTES,
                  "supported_extensions": [".zip", ".fit"],
                  "runtime": job_runtime_info()},
@@ -157,5 +177,7 @@ def download_consumer_wearable_artifact(job_id: str, artifact: str):
     if path is None:
         raise HTTPException(status_code=404, detail="Converted wearable file is unavailable or expired.")
     content = (get_job_result(job_id) or {}).get("content") or {}
-    filename = content.get("file_name" if artifact == "activity" else "coverage_file_name") or ARTIFACT_FILENAMES[artifact]
-    return FileResponse(path, media_type="text/csv", filename=filename, headers={"Cache-Control": "no-store"})
+    filename = (ARTIFACT_FILENAMES["sensors"] if artifact == "sensors" else
+                content.get("file_name" if artifact == "activity" else "coverage_file_name") or ARTIFACT_FILENAMES[artifact])
+    return FileResponse(path, media_type="application/zip" if artifact == "sensors" else "text/csv",
+                        filename=filename, headers={"Cache-Control": "no-store"})

@@ -20,6 +20,8 @@ def fitbit_export():
         root = "Takeout/Google Health/Physical Activity_GoogleData/"
         z.writestr(root + "Activity Level/activity_level.csv",
             "timestamp,level,data source\n2026-11-04T12:00:00Z,SEDENTARY,example\n2026-11-04T12:02:00Z,VERY_ACTIVE,example\n")
+        z.writestr(root + "Heart Rate/heart_rate.csv",
+            "timestamp,beats per minute,data source\n2026-11-04T12:00:15Z,70,secret_identifier\n2026-11-04T12:01:15Z,80,secret_identifier\n")
         z.writestr("profile.csv","secret_account,secret_identifier\n")
     return data.getvalue()
 
@@ -72,6 +74,7 @@ class ConsumerImportTest(unittest.TestCase):
         response = self.client.get("/api/jobs/consumer-wearable/convert")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(response.json()["consumer_wearable_import"])
+        self.assertTrue(response.json()["consumer_sensor_analysis"])
         self.assertEqual(response.json()["supported_extensions"], [".zip", ".fit"])
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertFalse((Path(self.tmp.name) / "jobs").exists())
@@ -92,6 +95,16 @@ class ConsumerImportTest(unittest.TestCase):
         self.assertEqual(a.consumer_device.iloc[0],"fitbit")
         self.assertEqual(a.consumer_utc_offset.iloc[0],"-05:00")
         self.assertEqual(q.missing_minutes.sum(),1)
+        sensor_response = self.client.get(f"/api/jobs/{job}/consumer-wearable/sensors")
+        self.assertEqual(sensor_response.status_code, 200)
+        self.assertEqual(sensor_response.headers["content-type"], "application/zip")
+        with zipfile.ZipFile(io.BytesIO(sensor_response.content)) as bundle:
+            self.assertIn("consumer_sensor_daily.csv",bundle.namelist())
+            self.assertNotIn("profile.csv",bundle.namelist())
+            self.assertNotIn(b"secret_identifier",bundle.read("fitbit_heart_rate_native.csv"))
+            summary = pd.read_csv(bundle.open("consumer_sensor_daily.csv"))
+            self.assertEqual(summary.observed_minutes.iloc[0],2)
+            self.assertEqual(summary["mean"].iloc[0],75)
         self.assertEqual(self.client.get(f"/api/jobs/{job}/consumer-wearable/unknown").status_code,404)
 
     def test_standalone_fit_and_bounded_modes(self):

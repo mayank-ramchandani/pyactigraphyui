@@ -38,7 +38,7 @@ const NARRATIVE_SEARCH_TEXT = {
   activity: `${ACTIVITY_MAPPING_OPTIONS.map((option) => `${option.label} ${option.units} ${option.description}`).join(" ")} recommended default processed acceleration enmo mad pim zcm source counts`,
   cleaning: "recording start stop masking exclusion non-wear file-specific intervals crossing midnight missing epochs unavailable not zero",
   sleep: `${algorithmRegistry.algorithms.map((algorithm) => JSON.stringify(algorithm)).join(" ")} sleep diary custom windows bedtime wake time crespo roenneberg no fallback coverage unavailable`,
-  sensors: "light lux rgb preview exposure temperature other sensors embedded separate file",
+  sensors: "light lux rgb preview exposure temperature other sensors embedded separate file HRV heart rate SpO2 respiration stress Garmin Fitbit",
   metrics: `${metricRegistry.metrics.map((metric) => JSON.stringify(metric)).join(" ")} ${analysisFamilyRegistry.families.map((family) => JSON.stringify(family)).join(" ")} analysis families metrics parameters relative amplitude ra is iv m10 l5 sri fragmentation cosinor`,
   results: "generate results plots tables quality control warnings multi-file export csv json configuration three significant figures",
   troubleshooting: "warning failed skipped 413 500 503 504 timeout background job no light csv metric unavailable relative amplitude sleep window feedback request id",
@@ -265,7 +265,7 @@ export default function DocumentationPanel({ onClose }) {
         <Card title="Automatic Garmin / Fitbit import">
           <ol>
             <li>In Step 1 choose a fixed analysis UTC offset (default UTC), confirm authorization/de-identification, and select the original supported export. Use Garmin observed-only by default, or choose the optional experimental bounded reconstruction.</li>
-            <li>ActiLab converts the archive on its server once in a background job. It automatically selects the generated activity CSV and offers downloads of that file and the daily coverage report. Each export is analyzed separately.</li>
+            <li>ActiLab converts the archive on its server once in a background job. It automatically selects the generated activity CSV and offers downloads of that file and the daily coverage report. Step 8 provides independent additional sensor analysis and the sensor ZIP download. Each export is analyzed separately.</li>
             <li>Fitbit recorded sedentary = 0, light/moderate/very active = 1. Garmin observed monitoring intensity zero = 0, positive = 1; conflicts remain missing. Bounded Garmin reconstruction carries a previous generic/sedentary binary state only between observations in the same FIT file, across gaps up to 30 minutes and with a valid heart-rate observation for the target minute. Inferred minutes are flagged; heart rate does not establish wear.</li>
             <li>The one-minute grid preserves missing data, UTC timestamps, classification source and observed/inferred status. Review daily coverage; the default 16-hour threshold is unchanged. No raw acceleration is recovered. No additional raw/count non-wear detection, acceleration metrics, re-binarization, sleep scoring or count-dependent fragmentation is available. Rhythm/amplitude metrics describe the binary classifications, not raw acceleration.</li>
             <li>100 MiB per upload, 512 MiB expanded archive, 128 MiB per member/aggregate Garmin FIT data, up to 366 days, at least two valid minutes. Unsupported structures are rejected. Account archives can contain personal identifiers; use the downloadable local converter where necessary. Original archives and temporary conversion files are removed after completed jobs or handled failures; prepared files follow existing retention.</li>
@@ -341,7 +341,7 @@ export default function DocumentationPanel({ onClose }) {
           When red, green, blue, white, or lux channels are available, the preview identifies them separately. Confirm the units and channel used by each selected light metric, especially when choosing thresholds.
         </Card>
         <Card title="Temperature and additional sensors">
-          Temperature and other sensor files may be attached for record-keeping, but the current version does not calculate temperature or generic sensor metrics. These files are clearly labelled as not yet analysed.
+          Consumer Garmin/Fitbit ZIP and FIT imports automatically identify supported heart rate, vendor HRV/RMSSD, oxygen saturation, temperature, breathing and stress streams where present. Step 8 displays per-stream daily mean, median, minimum, maximum and SD plus sample availability; download native and daily CSVs in a ZIP. Vendor nightly summaries are counted as records, not minutes. Activity valid-day and masking rules do not govern these independent analyses. Heart-rate SD is not HRV, and the vendor HRV SD column is not assumed to be SDNN. Missing samples are not filled and constant streams are flagged. Separate generic sensor attachments remain for record-keeping only.
         </Card>
       </div>
     ),

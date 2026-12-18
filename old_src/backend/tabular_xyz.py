@@ -5,6 +5,8 @@ import conversion convenience, NOT GGIR calibration or HDCZA sleep scoring.
 """
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 import pandas as pd
 
@@ -37,7 +39,7 @@ def detect_xyz_mapping(columns):
     return {**resolved, "acceleration_unit": units}
 
 
-def load_xyz_as_baseraw(dataframe: pd.DataFrame, mapping: dict, *, name: str, epoch_seconds: int = 30, activity_mapping: str = "auto", signal_settings: dict | None = None):
+def load_xyz_as_baseraw(dataframe: pd.DataFrame, mapping: dict, *, name: str, epoch_seconds: int = 30, activity_mapping: str = "auto", signal_settings: Optional[dict] = None):
     cols = [mapping.get(key) for key in ("x_col", "y_col", "z_col")]
     if any(not c or c not in dataframe for c in cols):
         raise ValueError("Map all three raw acceleration columns (X, Y and Z).")

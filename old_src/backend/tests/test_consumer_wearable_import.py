@@ -68,6 +68,19 @@ class ConsumerImportTest(unittest.TestCase):
         self.assertNotIn(b"secret_identifier",resp.content)
         return pd.read_csv(io.BytesIO(resp.content))
 
+    def test_availability_check_is_read_only(self):
+        response = self.client.get("/api/jobs/consumer-wearable/convert")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()["consumer_wearable_import"])
+        self.assertEqual(response.json()["supported_extensions"], [".zip", ".fit"])
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertFalse((Path(self.tmp.name) / "jobs").exists())
+        # GET and POST must both be registered on the same exact URL.
+        schema = self.client.get("/openapi.json").json()
+        methods = schema["paths"]["/api/jobs/consumer-wearable/convert"]
+        self.assertIn("get", methods)
+        self.assertIn("post", methods)
+
     def test_fitbit_zip(self):
         job, record = self.run_job("account-identifier.zip",fitbit_export(),utcOffset="-05:00")
         self.assertEqual(record["status"],"completed")

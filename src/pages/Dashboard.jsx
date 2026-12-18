@@ -1112,7 +1112,7 @@ export default function Dashboard() {
           formData, jobId: createRequestId(),
           onAccepted: () => { importStage = "conversion job polling"; },
           onUploadProgress: (loaded, total) => setConsumerImportProgress(`${label}: uploading ${Math.round(100 * loaded / total)}%…`),
-          onUpdate: () => setConsumerImportProgress(`${label}: preparing activity and coverage CSVs…`),
+          onUpdate: () => setConsumerImportProgress(`${label}: preparing activity, coverage and sensor data…`),
         });
         importStage = "CSV retrieval";
         if (!validateConsumerDownload(report.download_url, "activity") || !validateConsumerDownload(report.coverage_download_url, "coverage")) {
@@ -1952,7 +1952,7 @@ export default function Dashboard() {
           onConsumerFilesImport={handleConsumerFilesImport}
           consumerImportBusy={consumerImportBusy}
           consumerImportProgress={consumerImportProgress}
-          consumerImportReports={consumerImportReports}
+          consumerImportReports={consumerImportReports.filter(item => actigraphyFiles.includes(item.file))}
           onCsvNeedsMapping={handleCsvNeedsMapping}
           showManualMapping={showManualMapping}
           setShowManualMapping={setShowManualMapping}
@@ -2150,6 +2150,8 @@ export default function Dashboard() {
     content = (
       <OtherSensorsPanel
         title={appConfig.panels.otherSensors.title}
+        consumerImportReports={consumerImportReports.filter(item => actigraphyFiles.includes(item.file))}
+        buildApiUrl={buildApiUrl}
         participantFileMode={participantFileMode}
         joinedParticipantLabel={joinedParticipantLabel}
         lightFiles={lightFiles}

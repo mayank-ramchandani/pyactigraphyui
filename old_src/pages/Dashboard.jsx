@@ -39,7 +39,7 @@ import { recordingSignature, makeSession, restoreSession, makePreset, readPreset
 import { downloadBlob, makeSafeFilename } from "../services/exportUtils";
 import { getRawSignalFileEligibility } from "../services/rawSignalEligibility";
 
-import { isConsumerProxy, convertedFileName, validateConsumerDownload, CONSUMER_UNSUPPORTED_METRICS } from "../services/consumerWearableImport";
+import { isConsumerProxy, convertedFileName, validateConsumerDownload, CONSUMER_UNSUPPORTED_METRICS, CONSUMER_CONVERSION_PATH, checkConsumerImportBackend, consumerImportErrorMessage } from "../services/consumerWearableImport";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/";
 const ENABLE_AUTH_RUNS = import.meta.env.VITE_ENABLE_AUTH_RUNS === "true";
@@ -654,6 +654,7 @@ export default function Dashboard() {
     jobId,
     onUploadProgress = null,
     onUpdate = null,
+    onAccepted = null,
   }) => {
     if (!formData.has("jobId")) formData.append("jobId", jobId);
     let startResponse;
@@ -668,6 +669,7 @@ export default function Dashboard() {
       if (!startResponse.ok) {
         throw createApiError(startData?.detail || "Could not start background processing.", startResponse, startData);
       }
+      if (typeof onAccepted === "function") onAccepted(startData);
       return waitForBackgroundJob(startData.job_id || jobId, onUpdate, startData.runtime || null);
     } catch (error) {
       // If ingress closed exactly as the upload completed, the server may still
@@ -678,7 +680,10 @@ export default function Dashboard() {
             cache: "no-store",
             credentials: "include",
           });
-          if (recoveryResponse.ok) return waitForBackgroundJob(jobId, onUpdate);
+          if (recoveryResponse.ok) {
+            if (typeof onAccepted === "function") onAccepted({ job_id: jobId });
+            return waitForBackgroundJob(jobId, onUpdate);
+          }
         } catch (_recoveryError) {
           // Preserve the original transport error when no job was created.
         }
@@ -1085,28 +1090,38 @@ export default function Dashboard() {
     consumerImportRef.current = true;
     setConsumerImportBusy(true);
     setFileError("");
+    let importStage = "availability check";
     try {
+      setConsumerImportProgress("Checking wearable import availability…");
+      const availability = await checkConsumerImportBackend(buildApiUrl(CONSUMER_CONVERSION_PATH));
+      if (Number(availability.max_upload_bytes) > 0 && files.some(file => file.size > availability.max_upload_bytes)) {
+        throw new Error("An export exceeds this server's upload limit. Use the local converter or a shorter export.");
+      }
       const results = [];
       for (let i = 0; i < files.length; i += 1) {
         const source = files[i];
         const label = `Export ${i + 1} of ${files.length}`;
+        importStage = "upload";
         setConsumerImportProgress(`${label}: uploading…`);
         const formData = new FormData();
         formData.append("file", source, /\.fit$/i.test(source.name) ? "wearable-export.fit" : "wearable-export.zip");
         formData.append("utcOffset", utcOffset);
         formData.append("garminMode", garminMode);
         const report = await runBackgroundFormJob({
-          path: "api/jobs/consumer-wearable/convert",
+          path: CONSUMER_CONVERSION_PATH,
           formData, jobId: createRequestId(),
+          onAccepted: () => { importStage = "conversion job polling"; },
           onUploadProgress: (loaded, total) => setConsumerImportProgress(`${label}: uploading ${Math.round(100 * loaded / total)}%…`),
           onUpdate: () => setConsumerImportProgress(`${label}: preparing activity and coverage CSVs…`),
         });
+        importStage = "CSV retrieval";
         if (!validateConsumerDownload(report.download_url, "activity") || !validateConsumerDownload(report.coverage_download_url, "coverage")) {
           throw new Error("Invalid conversion artifact response.");
         }
         const loadCsv = async (url) => {
           const response = await fetch(buildApiUrl(url), { credentials: "include", cache: "no-store" });
-          if (!response.ok || !response.headers.get("content-type")?.includes("text/csv")) throw new Error("Unable to retrieve prepared CSV.");
+          if (!response.ok) throw createApiError(`Unable to retrieve prepared CSV (HTTP ${response.status}).`, response);
+          if (!response.headers.get("content-type")?.includes("text/csv")) throw new Error("The CSV download endpoint returned a non-CSV response.");
           const blob = await response.blob();
           if (!blob.size) throw new Error("The prepared CSV was empty.");
           return blob;
@@ -1123,7 +1138,7 @@ export default function Dashboard() {
       setConsumerImportReports(results);
       setCurrentStep("1");
     } catch (error) {
-      setFileError(`Consumer wearable import failed: ${error.message || "Unknown error"}. Existing recording selection was not replaced.`);
+      setFileError(`Consumer wearable import failed during ${importStage}: ${consumerImportErrorMessage(error, importStage)} Existing recording selection was not replaced.`);
     } finally {
       consumerImportRef.current = false;
       setConsumerImportBusy(false);
